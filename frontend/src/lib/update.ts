@@ -68,6 +68,22 @@ export async function reload() {
   location.reload()
 }
 
+/**
+ * Bouton « Forcer la mise à jour » : supprime le service worker et les fichiers en cache,
+ * puis recharge depuis le serveur. Les données hors ligne (IndexedDB) et les
+ * modifications en attente sont conservées.
+ */
+export async function forceUpdate() {
+  try {
+    const regs = (await navigator.serviceWorker?.getRegistrations()) ?? []
+    await Promise.all(regs.map((r) => r.unregister()))
+    if ('caches' in window) await Promise.all((await caches.keys()).map((k) => caches.delete(k)))
+  } catch {
+    /* on recharge quand même */
+  }
+  location.replace(`/?v=${Date.now()}`)
+}
+
 export function startUpdateChecks(client: QueryClient) {
   qc = client
   const check = () =>
