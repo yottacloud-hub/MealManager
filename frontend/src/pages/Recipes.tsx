@@ -4,6 +4,7 @@ import { BookOpen, Download, Heart, Plus, Search, Timer } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { PageHeader } from '../components/Layout'
+import { DIFFICULTIES, DifficultyBadge, DifficultyBars } from '../components/difficulty'
 import { Button, Chip, EmptyState, Input, PageLoader, RecipeImage } from '../components/ui'
 import type { Recipe, RecipeSummary } from '../lib/api'
 import { patchCache, useSend } from '../lib/offline'
@@ -16,7 +17,9 @@ export function useRecipePatch() {
   const send = useSend()
   return (id: number, patch: Partial<Pick<RecipeSummary, 'favorite' | 'rating'>>) =>
     send({ path: `/api/recipes/${id}`, method: 'PATCH', json: patch }, () => {
-      patchCache<RecipeSummary[]>(qc, recipesQuery.queryKey, (old) => old.map((r) => (r.id === id ? { ...r, ...patch } : r)))
+      patchCache<RecipeSummary[]>(qc, recipesQuery.queryKey, (old) =>
+        old.map((r) => (r.id === id ? { ...r, ...patch } : r)),
+      )
       patchCache<RecipeSummary>(qc, ['recipe', String(id)], (old) => ({ ...old, ...patch }))
     })
 }
@@ -53,6 +56,7 @@ export default function Recipes() {
   const [q, setQ] = useState(params.get('q') ?? '')
   const tag = params.get('tag') ?? ''
   const fav = params.get('fav') === '1'
+  const diff = Number(params.get('diff') || 0)
   const setParam = (k: string, v: string) => {
     const p = new URLSearchParams(params)
     if (v) p.set(k, v)
@@ -68,13 +72,14 @@ export default function Recipes() {
     const words = norm(q).split(/\s+/).filter(Boolean)
     return (all.data ?? []).filter((r) => {
       if (fav && !r.favorite) return false
+      if (diff && r.difficulty !== diff) return false
       if (tag && !r.tags.some((t) => t.toLowerCase() === tag.toLowerCase())) return false
       if (!words.length) return true
       const full = qc.getQueryData<Recipe>(['recipe', String(r.id)])
       const hay = norm([r.name, r.description, r.tags.join(' '), full?.ingredients.join(' ') ?? ''].join(' '))
       return words.every((w) => hay.includes(w))
     })
-  }, [all.data, q, tag, fav, qc])
+  }, [all.data, q, tag, fav, diff, qc])
   const tags = useMemo(() => {
     const m = new Map<string, string>()
     for (const r of all.data ?? []) for (const t of r.tags) if (!m.has(t.toLowerCase())) m.set(t.toLowerCase(), t)
@@ -121,9 +126,18 @@ export default function Recipes() {
         <Chip active={fav} onClick={() => setParam('fav', fav ? '' : '1')}>
           <Heart className={clsx('size-4', fav && 'fill-current')} /> Favoris
         </Chip>
-        <Chip active={!tag && !fav} onClick={() => setParams({}, { replace: true })}>
+        <Chip active={!tag && !fav && !diff} onClick={() => setParams({}, { replace: true })}>
           Toutes
         </Chip>
+        {DIFFICULTIES.map((d) => (
+          <Chip
+            key={d.value}
+            active={diff === d.value}
+            onClick={() => setParam('diff', diff === d.value ? '' : String(d.value))}
+          >
+            <DifficultyBars value={d.value} /> {d.label}
+          </Chip>
+        ))}
         {tags.map((t) => (
           <Chip key={t} active={tag === t} onClick={() => setParam('tag', tag === t ? '' : t)}>
             {t}
@@ -180,7 +194,10 @@ export default function Recipes() {
                       <Timer className="size-3.5" /> {minutes(r.total_time)}
                     </span>
                   ) : null}
-                  {r.tags[0] && <span className="truncate rounded-full bg-surface-2 px-2 py-0.5">{r.tags[0]}</span>}
+                  <DifficultyBadge value={r.difficulty} />
+                  {r.tags[0] && !r.difficulty && (
+                    <span className="truncate rounded-full bg-surface-2 px-2 py-0.5">{r.tags[0]}</span>
+                  )}
                 </div>
               </div>
             </Link>

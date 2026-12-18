@@ -135,7 +135,7 @@ def update_recipe(rid: int, body: RecipeIn, db: Session = Depends(get_db), _: Us
 def patch_recipe(rid: int, body: RecipePatch, db: Session = Depends(get_db), _: User = Depends(current_user)):
     r = _get(db, rid)
     for k, v in body.model_dump(exclude_none=True).items():
-        setattr(r, k, v)
+        setattr(r, k, (v or None) if k == "difficulty" else v)
     db.commit()
     return r
 

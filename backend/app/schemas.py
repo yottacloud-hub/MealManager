@@ -58,6 +58,7 @@ class RecipeIn(BaseModel):
     tags: list[str] = []
     notes: str = ""
     rating: int = Field(0, ge=0, le=5)
+    difficulty: int | None = Field(None, ge=1, le=3)  # 1 facile, 2 moyen, 3 difficile
     favorite: bool = False
     # Magasin choisi pour chaque ingrédient (même ordre que ingredients). Retenu pour
     # l'ingrédient en général, pas seulement pour cette recette.
@@ -70,6 +71,7 @@ class RecipeIn(BaseModel):
 class RecipePatch(BaseModel):
     favorite: bool | None = None
     rating: int | None = Field(None, ge=0, le=5)
+    difficulty: int | None = Field(None, ge=0, le=3)  # 0 = non renseignée
 
 
 class RecipeSummary(ORM):
@@ -82,6 +84,7 @@ class RecipeSummary(ORM):
     prep_time: int | None
     cook_time: int | None
     rating: int
+    difficulty: int | None = None
     favorite: bool
     choices: list[ChoiceGroup] = []
 
@@ -172,6 +175,14 @@ class StoreOut(ORM):
     name: str
     color: str
     position: int
+
+
+class AutofillIn(BaseModel):
+    start: date
+    end: date
+    difficulties: list[int] | None = None  # niveaux autorisés ; None = tous (y compris non renseignés)
+    easy_weekdays: bool = False  # du lundi au vendredi : recettes faciles uniquement
+    favorites_only: bool = False
 
 
 class GenerateShoppingIn(BaseModel):

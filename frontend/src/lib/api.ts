@@ -28,6 +28,7 @@ export interface RecipeSummary {
   prep_time: number | null
   cook_time: number | null
   rating: number
+  difficulty?: number | null // 1 facile, 2 moyen, 3 difficile
   favorite: boolean
   choices?: ChoiceGroup[]
 }

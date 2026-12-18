@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from .. import app_settings
 from ..db import get_db
 from ..models import MealPlanEntry, Recipe, ShoppingItem, User
-from ..schemas import SLOTS, GenerateShoppingIn, PlanEntryIn, PlanEntryOut, PlanEntryPatch, ShoppingOut
+from ..schemas import SLOTS, AutofillIn, GenerateShoppingIn, PlanEntryIn, PlanEntryOut, PlanEntryPatch, ShoppingOut
 from ..security import current_user
 from .shopping import remembered_store
 
@@ -96,30 +96,43 @@ def delete_entry(eid: int, db: Session = Depends(get_db), _: User = Depends(curr
 
 
 @router.post("/autofill", response_model=list[PlanEntryOut])
-def autofill(body: GenerateShoppingIn, favorites_only: bool = False,
+def autofill(body: AutofillIn, favorites_only: bool = False,
              db: Session = Depends(get_db), _: User = Depends(current_user)):
-    """Remplit les créneaux vides de la période avec des recettes au hasard."""
+    """Remplit les créneaux vides de la période avec des recettes au hasard,
+    selon les difficultés choisies (et des plats faciles en semaine si demandé)."""
     slots = [s for s in app_settings.get_all(db)["slots"] if s in ("lunch", "dinner")] or ["dinner"]
-    q = select(Recipe.id)
-    if favorites_only:
+    q = select(Recipe)
+    if body.favorites_only or favorites_only:
         q = q.where(Recipe.favorite.is_(True))
     pool = list(db.scalars(q).all())
-    if not pool:
-        raise HTTPException(400, "Aucune recette disponible pour remplir la semaine")
+    allowed = set(body.difficulties) if body.difficulties else None
+
+    def ok(r: Recipe, d: date) -> bool:
+        if body.easy_weekdays and d.weekday() < 5:
+            return r.difficulty == 1
+        return allowed is None or r.difficulty in allowed
+
+    days = [body.start + timedelta(days=i) for i in range((body.end - body.start).days + 1)]
+    if not any(ok(r, d) for r in pool for d in days):
+        raise HTTPException(400, "Aucune recette ne correspond : renseignez la difficulté de vos recettes")
     taken = {(e.day, e.slot) for e in entries_between(db, body.start, body.end)}
     recent = {e.recipe_id for e in entries_between(db, body.start - timedelta(days=14), body.end)}
-    candidates = [r for r in pool if r not in recent] or pool
-    random.shuffle(candidates)
-    i = 0
+    random.shuffle(pool)
+    # d'abord des recettes pas servies récemment ni déjà tirées, sinon on accepte une répétition
+    pool.sort(key=lambda r: r.id in recent)
+    used: set[int] = set()
     d = body.start
     while d <= body.end:
         for s in slots:
-            if (d, s) not in taken:
-                rid = candidates[i % len(candidates)]
-                groups = db.get(Recipe, rid).choices or []
-                picks = [random.randrange(len(g.get("options") or [None])) for g in groups]
-                db.add(MealPlanEntry(day=d, slot=s, recipe_id=rid, choices=picks))
-                i += 1
+            if (d, s) in taken:
+                continue
+            fits = [r for r in pool if ok(r, d)]
+            if not fits:
+                continue
+            r = next((x for x in fits if x.id not in used), None) or random.choice(fits)
+            used.add(r.id)
+            picks = [random.randrange(len(g.get("options") or [None])) for g in (r.choices or [])]
+            db.add(MealPlanEntry(day=d, slot=s, recipe_id=r.id, choices=picks))
         d += timedelta(days=1)
     db.commit()
     return entries_between(db, body.start, body.end)
