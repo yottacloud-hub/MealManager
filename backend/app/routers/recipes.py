@@ -1,0 +1,151 @@
+import unicodedata
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .. import importer
+from ..db import get_db
+from ..models import Recipe, User
+from ..schemas import ImportJsonIn, ImportUrlIn, RecipeIn, RecipeOut, RecipePatch, RecipeSummary
+from ..security import current_user
+
+router = APIRouter(prefix="/api/recipes", tags=["recipes"])
+
+
+def _norm(s: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", s.lower()) if unicodedata.category(c) != "Mn")
+
+
+def _get(db: Session, rid: int) -> Recipe:
+    r = db.get(Recipe, rid)
+    if not r:
+        raise HTTPException(404, "Recette introuvable")
+    return r
+
+
+def _clean(data: dict) -> dict:
+    data["ingredients"] = [x.strip() for x in data.get("ingredients", []) if x.strip()]
+    data["instructions"] = [x.strip() for x in data.get("instructions", []) if x.strip()]
+    data["tags"] = sorted({t.strip() for t in data.get("tags", []) if t.strip()}, key=str.lower)
+    return data
+
+
+@router.get("", response_model=list[RecipeSummary])
+def list_recipes(q: str = "", tag: str = "", favorite: bool = False,
+                 db: Session = Depends(get_db), _: User = Depends(current_user)):
+    rows = db.scalars(select(Recipe).order_by(Recipe.name)).all()
+    nq = _norm(q.strip())
+    out = []
+    for r in rows:
+        if favorite and not r.favorite:
+            continue
+        if tag and tag.lower() not in (t.lower() for t in r.tags):
+            continue
+        if nq:
+            hay = _norm(" ".join([r.name, r.description, " ".join(r.tags), " ".join(r.ingredients)]))
+            if not all(w in hay for w in nq.split()):
+                continue
+        out.append(r)
+    return out
+
+
+@router.get("/tags", response_model=list[str])
+def list_tags(db: Session = Depends(get_db), _: User = Depends(current_user)):
+    tags: dict[str, str] = {}
+    for t in db.scalars(select(Recipe.tags)).all():
+        for x in t or []:
+            tags.setdefault(x.lower(), x)
+    return sorted(tags.values(), key=str.lower)
+
+
+@router.get("/export")
+def export_recipes(db: Session = Depends(get_db), _: User = Depends(current_user)):
+    return [RecipeOut.model_validate(r).model_dump(mode="json")
+            for r in db.scalars(select(Recipe).order_by(Recipe.name))]
+
+
+@router.get("/{rid}", response_model=RecipeOut)
+def get_recipe(rid: int, db: Session = Depends(get_db), _: User = Depends(current_user)):
+    return _get(db, rid)
+
+
+@router.post("", response_model=RecipeOut, status_code=201)
+def create_recipe(body: RecipeIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    r = Recipe(**_clean(body.model_dump()), created_by=user.id)
+    db.add(r)
+    db.commit()
+    return r
+
+
+@router.put("/{rid}", response_model=RecipeOut)
+def update_recipe(rid: int, body: RecipeIn, db: Session = Depends(get_db), _: User = Depends(current_user)):
+    r = _get(db, rid)
+    data = _clean(body.model_dump())
+    if r.image and r.image != data["image"]:
+        importer.delete_image(r.image)
+    for k, v in data.items():
+        setattr(r, k, v)
+    db.commit()
+    return r
+
+
+@router.patch("/{rid}", response_model=RecipeOut)
+def patch_recipe(rid: int, body: RecipePatch, db: Session = Depends(get_db), _: User = Depends(current_user)):
+    r = _get(db, rid)
+    for k, v in body.model_dump(exclude_none=True).items():
+        setattr(r, k, v)
+    db.commit()
+    return r
+
+
+@router.delete("/{rid}", status_code=204)
+def delete_recipe(rid: int, db: Session = Depends(get_db), _: User = Depends(current_user)):
+    r = _get(db, rid)
+    importer.delete_image(r.image)
+    db.delete(r)
+    db.commit()
+
+
+@router.post("/images", status_code=201)
+async def upload_image(file: UploadFile = File(...), _: User = Depends(current_user)):
+    data = await file.read()
+    if len(data) > 15 * 1024 * 1024:
+        raise HTTPException(413, "Image trop lourde (15 Mo max)")
+    try:
+        name = await run_in_threadpool(importer.save_image_bytes, data)
+    except Exception:
+        raise HTTPException(400, "Format d'image non reconnu")
+    return {"image": name}
+
+
+@router.post("/import/url", response_model=RecipeOut, status_code=201)
+async def import_url(body: ImportUrlIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    url = body.url.strip()
+    existing = db.scalar(select(Recipe).where(Recipe.source_url == url))
+    if existing:
+        raise HTTPException(409, f"Cette recette existe déjà : « {existing.name} »")
+    try:
+        data = await run_in_threadpool(importer.import_from_url, url)
+    except importer.ImportError_ as exc:
+        raise HTTPException(422, str(exc))
+    r = Recipe(**_clean(data), created_by=user.id)
+    db.add(r)
+    db.commit()
+    return r
+
+
+@router.post("/import/json", response_model=list[RecipeSummary], status_code=201)
+def import_json(body: ImportJsonIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    try:
+        items = importer.import_from_json(body.json_text)
+    except importer.ImportError_ as exc:
+        raise HTTPException(422, str(exc))
+    created = []
+    for data in items:
+        r = Recipe(**_clean(data), created_by=user.id)
+        db.add(r)
+        created.append(r)
+    db.commit()
+    return created

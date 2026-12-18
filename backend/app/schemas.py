@@ -1,0 +1,148 @@
+from datetime import date, datetime
+
+from pydantic import BaseModel, ConfigDict, Field
+
+SLOTS = ("breakfast", "lunch", "snack", "dinner")
+
+
+class ORM(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+class UserOut(ORM):
+    id: int
+    username: str
+    display_name: str
+    email: str
+    is_admin: bool
+    source: str
+
+
+class LoginIn(BaseModel):
+    username: str = Field(min_length=1, max_length=128)
+    password: str = Field(min_length=1, max_length=256)
+
+
+class RecipeIn(BaseModel):
+    name: str = Field(min_length=1, max_length=300)
+    description: str = ""
+    image: str = ""
+    source_url: str = ""
+    servings: str = ""
+    prep_time: int | None = None
+    cook_time: int | None = None
+    total_time: int | None = None
+    ingredients: list[str] = []
+    instructions: list[str] = []
+    tags: list[str] = []
+    notes: str = ""
+    rating: int = Field(0, ge=0, le=5)
+    favorite: bool = False
+
+
+class RecipePatch(BaseModel):
+    favorite: bool | None = None
+    rating: int | None = Field(None, ge=0, le=5)
+
+
+class RecipeSummary(ORM):
+    id: int
+    name: str
+    description: str
+    image: str
+    tags: list[str]
+    total_time: int | None
+    prep_time: int | None
+    cook_time: int | None
+    rating: int
+    favorite: bool
+
+
+class RecipeOut(RecipeSummary):
+    source_url: str
+    servings: str
+    ingredients: list[str]
+    instructions: list[str]
+    notes: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class ImportUrlIn(BaseModel):
+    url: str
+
+
+class ImportJsonIn(BaseModel):
+    json_text: str
+
+
+class PlanEntryIn(BaseModel):
+    day: date
+    slot: str
+    recipe_id: int | None = None
+    title: str = ""
+    note: str = ""
+
+
+class PlanEntryPatch(BaseModel):
+    day: date | None = None
+    slot: str | None = None
+    recipe_id: int | None = None
+    title: str | None = None
+    note: str | None = None
+
+
+class PlanEntryOut(ORM):
+    id: int
+    day: date
+    slot: str
+    recipe_id: int | None
+    title: str
+    note: str
+    recipe: RecipeSummary | None
+
+
+class ShoppingIn(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
+    source: str = ""
+
+
+class ShoppingPatch(BaseModel):
+    text: str | None = None
+    checked: bool | None = None
+
+
+class ShoppingOut(ORM):
+    id: int
+    text: str
+    checked: bool
+    source: str
+
+
+class GenerateShoppingIn(BaseModel):
+    start: date
+    end: date
+
+
+class TokenIn(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+
+
+class TokenOut(ORM):
+    id: int
+    name: str
+    prefix: str
+    created_at: datetime
+    last_used: datetime | None
+
+
+class AppSettingsOut(BaseModel):
+    slots: list[str]
+    week_start: int  # 0 = lundi
+    household_name: str
+
+
+class AppSettingsIn(BaseModel):
+    slots: list[str] | None = None
+    week_start: int | None = Field(None, ge=0, le=6)
+    household_name: str | None = Field(None, max_length=80)

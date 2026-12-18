@@ -1,0 +1,76 @@
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import select
+
+from .config import get_settings
+from .db import SessionLocal, migrate
+from .models import User
+from .routers import auth, integrations, planner, recipes, shopping
+from .security import hash_password, verify_password
+from .version import VERSION
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("mealmanager")
+settings = get_settings()
+
+
+def ensure_local_admin() -> None:
+    if not (settings.admin_username and settings.admin_password):
+        return
+    with SessionLocal() as db:
+        uname = settings.admin_username.strip().lower()
+        u = db.scalar(select(User).where(User.username == uname))
+        if not u:
+            u = User(username=uname, display_name=settings.admin_username, source="local", is_admin=True)
+            db.add(u)
+        if u.source == "local" and not verify_password(settings.admin_password, u.password_hash or "x$0$0"):
+            u.password_hash = hash_password(settings.admin_password)
+        u.is_admin = True
+        db.commit()
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    migrate()
+    ensure_local_admin()
+    log.info("MealManager %s démarré (LDAP: %s)", VERSION, "activé" if settings.ldap_enabled else "désactivé")
+    yield
+
+
+app = FastAPI(title="MealManager", version=VERSION, lifespan=lifespan,
+              docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
+
+for r in (auth.router, recipes.router, planner.router, shopping.router, integrations.router):
+    app.include_router(r)
+
+
+@app.get("/api/health", include_in_schema=False)
+def health():
+    return {"status": "ok", "version": VERSION}
+
+
+app.mount("/media", StaticFiles(directory=settings.images_dir), name="media")
+
+# --- Interface web (SPA compilée) ---
+static = settings.static_dir
+if (static / "assets").exists():
+    app.mount("/assets", StaticFiles(directory=static / "assets"), name="assets")
+
+
+@app.exception_handler(404)
+async def spa_fallback(request: Request, exc):
+    path = request.url.path
+    if path.startswith(("/api/", "/media/", "/assets/")):
+        detail = getattr(exc, "detail", "Introuvable")
+        return JSONResponse({"detail": detail}, status_code=404)
+    candidate = (static / path.lstrip("/")).resolve()
+    if candidate.is_file() and static.resolve() in candidate.parents:
+        return FileResponse(candidate)
+    index = static / "index.html"
+    if index.exists():
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
+    return JSONResponse({"detail": "Interface non compilée"}, status_code=404)
