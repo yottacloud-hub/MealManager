@@ -74,6 +74,16 @@ class RecipePatch(BaseModel):
     difficulty: int | None = Field(None, ge=0, le=3)  # 0 = non renseignée
 
 
+class RecipeBulkIn(BaseModel):
+    """Modification groupée depuis la liste des recettes"""
+    ids: list[int] = Field(min_length=1, max_length=2000)
+    difficulty: int | None = Field(None, ge=0, le=3)  # 0 = retirer la difficulté
+    add_tags: list[str] = []
+    remove_tags: list[str] = []
+    favorite: bool | None = None
+    delete: bool = False
+
+
 class RecipeSummary(ORM):
     id: int
     name: str

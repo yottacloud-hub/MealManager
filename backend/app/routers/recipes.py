@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from .. import importer
 from ..db import get_db
 from ..models import Recipe, Store, User
-from ..schemas import ImportJsonIn, ImportUrlIn, RecipeIn, RecipeOut, RecipePatch, RecipeSummary
+from ..schemas import ImportJsonIn, ImportUrlIn, RecipeBulkIn, RecipeIn, RecipeOut, RecipePatch, RecipeSummary
 from ..security import current_user
 from .shopping import remember_store
 
@@ -60,19 +60,23 @@ def _clean_choices(groups: list) -> list:
     return out
 
 
+def _clean_tags(raw: list[str]) -> list[str]:
+    """Sans doublons à la casse et aux accents près (« plat » = « Plat »)."""
+    tags: dict[str, str] = {}
+    for t in raw:
+        t = " ".join(t.split())
+        if t:
+            tags.setdefault(_norm(t), t)
+    return sorted(tags.values(), key=_norm)
+
+
 def _clean(data: dict) -> dict:
     data.pop("ingredient_stores", None)
     data.pop("choice_stores", None)
     data["choices"] = _clean_choices(data.get("choices", []))
     data["ingredients"] = [x.strip() for x in data.get("ingredients", []) if x.strip()]
     data["instructions"] = [x.strip() for x in data.get("instructions", []) if x.strip()]
-    # sans doublons à la casse et aux accents près (« plat » = « Plat »)
-    tags: dict[str, str] = {}
-    for t in data.get("tags", []):
-        t = " ".join(t.split())
-        if t:
-            tags.setdefault(_norm(t), t)
-    data["tags"] = sorted(tags.values(), key=_norm)
+    data["tags"] = _clean_tags(data.get("tags", []))
     return data
 
 
@@ -108,6 +112,31 @@ def list_tags(db: Session = Depends(get_db), _: User = Depends(current_user)):
 def export_recipes(db: Session = Depends(get_db), _: User = Depends(current_user)):
     return [RecipeOut.model_validate(r).model_dump(mode="json")
             for r in db.scalars(select(Recipe).order_by(Recipe.name))]
+
+
+@router.post("/bulk")
+def bulk_update(body: RecipeBulkIn, db: Session = Depends(get_db), _: User = Depends(current_user)):
+    """Plusieurs recettes d'un coup : catégories, difficulté, favori ou suppression."""
+    rows = db.scalars(select(Recipe).where(Recipe.id.in_(body.ids))).all()
+    if body.delete:
+        for r in rows:
+            importer.delete_image(r.image)
+            db.delete(r)
+        db.commit()
+        return {"deleted": len(rows)}
+    # orthographe existante reprise pour les catégories ajoutées (« vegetarien » -> « Végétarien »)
+    known = {_norm(t): t for r in db.scalars(select(Recipe)) for t in r.tags}
+    add = [known.get(_norm(t), t.strip()) for t in body.add_tags if t.strip()]
+    remove = {_norm(t) for t in body.remove_tags}
+    for r in rows:
+        if add or remove:
+            r.tags = _clean_tags([t for t in r.tags if _norm(t) not in remove] + add)
+        if body.difficulty is not None:
+            r.difficulty = body.difficulty or None
+        if body.favorite is not None:
+            r.favorite = body.favorite
+    db.commit()
+    return {"updated": len(rows)}
 
 
 @router.get("/{rid}", response_model=RecipeOut)

@@ -1,8 +1,9 @@
 import clsx from 'clsx'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BookOpen, CalendarDays, CloudOff, LogOut, RefreshCw, Settings, ShoppingBasket } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { api } from '../lib/api'
 import { useAuth, useAppSettings } from '../lib/auth'
 import { startOfWeek } from '../lib/dates'
 import { useOnline, usePendingCount } from '../lib/offline'
@@ -76,6 +77,30 @@ function initial(name?: string) {
 }
 
 /** Avatar + menu (en-tête mobile) */
+/** Version de l'appli (renseignée à la construction de l'image) */
+function useAppVersion() {
+  const v = useQuery({
+    queryKey: ['version'],
+    queryFn: () => api<{ version: string; commit?: string; built_at?: string | null }>('/api/version'),
+    staleTime: 5 * 60_000,
+  })
+  return v.data?.version
+}
+
+function VersionTag({ className }: { className?: string }) {
+  const version = useAppVersion()
+  if (!version) return null
+  return (
+    <Link
+      to="/reglages"
+      title="Version de l’application"
+      className={clsx('inline-block text-xs text-muted tabular-nums hover:text-ink', className)}
+    >
+      MealManager {version === 'dev' ? 'dev' : `v${version}`}
+    </Link>
+  )
+}
+
 function UserMenu() {
   const { user } = useAuth()
   const logout = useLogout()
@@ -99,6 +124,7 @@ function UserMenu() {
       {open && (
         <div className="animate-pop absolute top-11 right-0 z-50 w-60 overflow-hidden rounded-2xl border border-line bg-surface shadow-xl">
           <div className="border-b border-line px-4 py-3">
+            <VersionTag className="mb-1" />
             <div className="truncate text-sm font-medium">{user?.display_name || user?.username}</div>
             <div className="truncate text-xs text-muted">{user?.email || user?.username}</div>
           </div>
@@ -121,7 +147,7 @@ function UpdateBanner() {
   return (
     <button
       onClick={() => void reload()}
-      className="animate-pop fixed bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] left-1/2 z-50 inline-flex -translate-x-1/2 items-center gap-2 rounded-full bg-ink px-4 py-2.5 text-sm font-medium whitespace-nowrap text-bg shadow-lg lg:bottom-6"
+      className="animate-pop fixed bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] left-1/2 z-50 inline-flex -translate-x-1/2 items-center gap-2 rounded-full bg-ink px-4 py-2.5 text-sm font-medium whitespace-nowrap text-bg shadow-lg lg:bottom-6 [.mm-bulk_&]:bottom-[calc(env(safe-area-inset-bottom)+14rem)] lg:[.mm-bulk_&]:bottom-36"
     >
       <RefreshCw className="size-4" /> Nouvelle version · Mettre à jour
     </button>
@@ -169,6 +195,7 @@ export default function Layout() {
         </nav>
         <div className="mt-auto">
           <SyncBadge className="mb-3 ml-2" />
+          <VersionTag className="mb-1 ml-2" />
           <div className="flex items-center gap-3 rounded-2xl py-2 pl-2">
             <div className="flex size-9 items-center justify-center rounded-full bg-sage-soft text-sm font-semibold text-sage">
               {(user?.display_name || user?.username || '?').slice(0, 1).toUpperCase()}
