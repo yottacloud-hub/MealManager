@@ -50,7 +50,7 @@ export default function Login() {
       <div className="relative hidden overflow-hidden bg-gradient-to-br from-[#f3c9a8] via-[#eda47f] to-[#d9623b] p-14 text-[#2a160d] lg:flex lg:flex-col">
         <div className="flex items-center gap-3">
           <Logo className="shadow-md" />
-          <span className="font-display text-xl font-semibold">Repas</span>
+          <span className="font-display text-xl font-semibold">MealManager</span>
         </div>
         <div className="mt-auto max-w-lg">
           <h1 className="font-display text-5xl leading-[1.05] font-semibold">
@@ -82,7 +82,10 @@ export default function Login() {
 
       <div className="pt-safe flex items-center justify-center p-6">
         <form onSubmit={submit} className="animate-pop w-full max-w-sm">
-          <Logo className="mb-8 size-14 rounded-2xl lg:hidden" />
+          <div className="mb-8 flex items-center gap-3 lg:hidden">
+            <Logo className="size-12 rounded-2xl" />
+            <span className="font-display text-2xl font-semibold">MealManager</span>
+          </div>
           <h2 className="font-display text-3xl font-semibold">Bon retour&nbsp;!</h2>
           <p className="mt-1.5 mb-8 text-muted">
             {cfg.data?.ldap ? 'Connectez-vous avec votre compte de la maison.' : 'Connectez-vous pour continuer.'}

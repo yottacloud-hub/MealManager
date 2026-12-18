@@ -12,7 +12,7 @@ export default defineConfig({
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
         name: 'MealManager',
-        short_name: 'Repas',
+        short_name: 'MealManager',
         description: 'Les repas de la semaine, en famille',
         lang: 'fr',
         start_url: '/',

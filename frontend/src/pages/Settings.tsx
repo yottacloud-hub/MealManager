@@ -18,7 +18,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { PageHeader } from '../components/Layout'
+import { PageHeader, useLogout } from '../components/Layout'
 import { Button, Input, Label, useToast } from '../components/ui'
 import { api, type ApiToken, type AppSettings, type Slot } from '../lib/api'
 import { useAppSettings, useAuth } from '../lib/auth'
@@ -300,7 +300,8 @@ function Admin() {
 }
 
 export default function SettingsPage() {
-  const { user, logout } = useAuth()
+  const { user } = useAuth()
+  const logout = useLogout()
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader title="Réglages" />

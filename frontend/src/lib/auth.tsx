@@ -26,9 +26,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     loading: me.isLoading,
     refresh: () => qc.invalidateQueries({ queryKey: ['me'] }),
     logout: async () => {
-      await api('/api/auth/logout', { method: 'POST' })
-      qc.clear()
+      await api('/api/auth/logout', { method: 'POST' }).catch(() => {})
+      // On passe d'abord l'utilisateur à null (la garde redirige vers la connexion),
+      // puis on vide le reste du cache sans détacher la requête « me ».
       qc.setQueryData(['me'], null)
+      qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' })
     },
   }
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
