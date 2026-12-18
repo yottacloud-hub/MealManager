@@ -1,0 +1,26 @@
+services:
+  mealmanager:
+    image: ghcr.io/yottacloud-hub/mealmanager:latest
+    container_name: mealmanager
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/data
+    labels:
+      # Mises à jour automatiques si vous activez Watchtower (voir plus bas)
+      - com.centurylinklabs.watchtower.enable=true
+
+  # Optionnel : met à jour MealManager automatiquement chaque nuit à 4h.
+  # Décommentez pour l'activer.
+  # watchtower:
+  #   image: containrrr/watchtower
+  #   restart: unless-stopped
+  #   volumes:
+  #     - /var/run/docker.sock:/var/run/docker.sock
+  #   environment:
+  #     - WATCHTOWER_LABEL_ENABLE=true
+  #     - WATCHTOWER_CLEANUP=true
+  #     - WATCHTOWER_SCHEDULE=0 0 4 * * *
+  #     - TZ=Europe/Paris

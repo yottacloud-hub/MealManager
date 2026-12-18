@@ -1,1 +1,68 @@
-# MealManager
+# 🍲 MealManager — les repas de la famille
+
+Une application simple et jolie pour planifier les repas de la semaine, ranger les recettes de la famille et faire la liste de courses. Inspirée de [Mealie](https://mealie.io), en plus léger et plus épuré.
+
+- **Semaine** : midi et soir (+ petit-déj et goûter en option), glisser-déposer, « compléter au hasard ».
+- **Recettes** : import en collant un lien (Marmiton, 750g, Cuisine AZ, Jow, Ricardo… plus de 500 sites), photos, favoris, notes, mode cuisine (l'écran reste allumé).
+- **Courses** : générées depuis le menu, regroupées par recette, synchronisées entre téléphones.
+- **Active Directory** : connexion avec les comptes du domaine, restreinte à un groupe, et un groupe admin.
+- **iPhone** : s'installe sur l'écran d'accueil comme une vraie app (PWA), mode sombre automatique.
+- **Home Assistant** : capteur « Repas du jour » + calendrier ICS (aussi utilisable dans le Calendrier de l'iPhone).
+- **Un seul conteneur**, un seul volume `/data` (SQLite + photos).
+
+## Installation
+
+```bash
+mkdir mealmanager && cd mealmanager
+curl -O https://raw.githubusercontent.com/yottacloud-hub/mealmanager/main/docker-compose.yml
+curl -o .env https://raw.githubusercontent.com/yottacloud-hub/mealmanager/main/.env.example
+nano .env          # renseigner l'AD et le compte admin de secours
+docker compose up -d
+```
+
+L'application écoute sur le port **8000**. Publiez-la ensuite via le Sophos XG : voir [docs/sophos-xg.md](docs/sophos-xg.md).
+
+> Le dépôt étant privé, il faut d'abord un `docker login ghcr.io` (jeton GitHub avec le droit `read:packages`), ou rendre le package public dans GitHub › Packages.
+
+### Active Directory
+
+1. Créez un compte de service en lecture seule (ex. `svc-mealmanager`).
+2. Créez les groupes `MealManager-Users` (toute la famille) et `MealManager-Admins`.
+3. Renseignez les variables `LDAP_*` du `.env` (le fichier d'exemple est commenté).
+4. Dans **Réglages › Administration**, le bouton **Tester** vérifie la connexion.
+
+Les identifiants acceptés : `prenom.nom`, `DOMAINE\prenom.nom` ou `prenom.nom@domaine.local`. Les groupes imbriqués sont pris en charge. Le compte local `ADMIN_USERNAME` reste disponible en secours si le contrôleur de domaine est injoignable ; videz ces variables pour le désactiver.
+
+Pour LDAPS avec une autorité de certification interne, montez le certificat dans le conteneur (`- ./ca.crt:/ca.crt:ro`) et indiquez `LDAP_CA_FILE=/ca.crt`.
+
+## Mises à jour
+
+Chaque modification poussée sur `main` produit automatiquement une nouvelle image (`ghcr.io/yottacloud-hub/mealmanager:latest`, amd64 + arm64) via GitHub Actions.
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+C'est tout : la base de données se met à jour toute seule au démarrage. Pour ne plus y penser, décommentez le service **Watchtower** dans `docker-compose.yml` (mise à jour chaque nuit à 4 h). Pour figer une version, remplacez `latest` par un tag (`1.2`, `1.2.0`).
+
+## Sauvegarde
+
+Tout est dans `./data`. Depuis l'appli : **Réglages › Administration › Télécharger une sauvegarde** (ZIP cohérent base + photos). Pour restaurer : arrêter le conteneur, dézipper dans `./data`, redémarrer.
+
+## Guides
+
+- [Publication derrière le Sophos XG](docs/sophos-xg.md)
+- [Home Assistant](docs/home-assistant.md)
+- [iPhone : installation, raccourci « Partager », calendrier](docs/iphone.md)
+
+## Développement
+
+```bash
+# API (port 8077)
+cd backend && python -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
+DATA_DIR=../data ADMIN_USERNAME=admin ADMIN_PASSWORD=admin uvicorn app.main:app --reload --port 8077
+# Interface (port 5173, proxy vers l'API)
+cd frontend && npm install && npm run dev
+```
+
+Pile technique : FastAPI, SQLAlchemy/SQLite, ldap3, recipe-scrapers · React, Tailwind CSS, TanStack Query, PWA. Documentation de l'API : `/api/docs`.
