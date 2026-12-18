@@ -16,11 +16,21 @@ class UserOut(ORM):
     email: str
     is_admin: bool
     source: str
+    mfa_enabled: bool = False
 
 
 class LoginIn(BaseModel):
     username: str = Field(min_length=1, max_length=128)
     password: str = Field(min_length=1, max_length=256)
+
+
+class MfaCodeIn(BaseModel):
+    code: str = Field(min_length=6, max_length=20)
+    mfa_token: str | None = None  # étape de connexion (sinon : session en cours)
+
+
+class MfaSetupIn(BaseModel):
+    mfa_token: str | None = None
 
 
 class RecipeIn(BaseModel):
@@ -160,9 +170,13 @@ class AppSettingsOut(BaseModel):
     slots: list[str]
     week_start: int  # 0 = lundi
     household_name: str
+    home_assistant: bool
+    calendar: bool
 
 
 class AppSettingsIn(BaseModel):
     slots: list[str] | None = None
     week_start: int | None = Field(None, ge=0, le=6)
     household_name: str | None = Field(None, max_length=80)
+    home_assistant: bool | None = None
+    calendar: bool | None = None

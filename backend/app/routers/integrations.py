@@ -41,6 +41,11 @@ def token_user(request: Request, db: Session = Depends(get_db)) -> User:
     return user
 
 
+def _require(db: Session, feature: str) -> None:
+    if not app_settings.get_all(db).get(feature):
+        raise HTTPException(404, "Intégration désactivée dans les réglages")
+
+
 def _label(e: MealPlanEntry) -> str:
     return e.recipe.name if e.recipe else e.title
 
@@ -48,6 +53,7 @@ def _label(e: MealPlanEntry) -> str:
 # ---------------- Home Assistant ----------------
 @router.get("/integrations/home-assistant")
 def home_assistant(request: Request, db: Session = Depends(get_db), _: User = Depends(token_user)):
+    _require(db, "home_assistant")
     t = today()
     entries = entries_between(db, t, t + timedelta(days=6))
     base = str(request.base_url).rstrip("/")
@@ -81,6 +87,7 @@ def _ics_escape(s: str) -> str:
 
 @router.get("/integrations/calendar.ics")
 def calendar(request: Request, db: Session = Depends(get_db), _: User = Depends(token_user)):
+    _require(db, "calendar")
     s = get_settings()
     tz = ZoneInfo(s.timezone)
     t = today()
@@ -153,8 +160,23 @@ def admin_info(db: Session = Depends(get_db), _: User = Depends(admin_user)):
         "ldap_enabled": s.ldap_enabled,
         "ldap_url": s.ldap_url,
         "users": [{"username": u.username, "display_name": u.display_name, "is_admin": u.is_admin,
-                   "source": u.source, "last_login": u.last_login} for u in users],
+                   "source": u.source, "last_login": u.last_login, "mfa_enabled": u.mfa_enabled}
+                  for u in users],
+        "mfa_required": s.mfa_required,
     }
+
+
+@router.post("/admin/users/{username}/mfa-reset")
+def admin_mfa_reset(username: str, db: Session = Depends(get_db), admin: User = Depends(admin_user)):
+    """Téléphone perdu sans code de secours : l'administrateur réinitialise la double authentification."""
+    from .auth import _reset_mfa, log
+    u = db.scalar(select(User).where(User.username == username))
+    if not u:
+        raise HTTPException(404, "Utilisateur inconnu")
+    _reset_mfa(u)
+    db.commit()
+    log.warning("Double authentification de %s réinitialisée par %s", u.username, admin.username)
+    return {"ok": True}
 
 
 @router.post("/admin/ldap-test")

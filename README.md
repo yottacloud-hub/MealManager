@@ -7,8 +7,9 @@ Une application simple et jolie pour planifier les repas de la semaine, ranger l
 - **Courses** : générées depuis le menu, triées par **magasin** (l'appli retient le magasin de chaque ingrédient) ou par recette, synchronisées entre téléphones.
 - **Hors ligne** : menu, recettes et courses restent consultables sans réseau ; les modifications sont mises en file d'attente et synchronisées au retour de la connexion.
 - **Active Directory** : connexion avec les comptes du domaine, restreinte à un groupe, et un groupe admin.
+- **Double authentification** : code à 6 chiffres (Google Authenticator, Microsoft Authenticator, app Mots de passe de l'iPhone…), avec codes de secours ; facultative ou obligatoire pour tous.
 - **iPhone** : s'installe sur l'écran d'accueil comme une vraie app (PWA), mode sombre automatique.
-- **Home Assistant** : capteur « Repas du jour » + calendrier ICS (aussi utilisable dans le Calendrier de l'iPhone).
+- **Home Assistant** : capteur « Repas du jour » + calendrier ICS (aussi utilisable dans le Calendrier de l'iPhone), activables séparément dans les réglages.
 - **Un seul conteneur**, un seul volume `/data` (SQLite + photos).
 
 ## Installation
@@ -37,6 +38,14 @@ L'application écoute sur le port **8000**. Publiez-la ensuite via le Sophos XG 
 Les identifiants acceptés : `prenom.nom`, `DOMAINE\prenom.nom` ou `prenom.nom@domaine.local`. Les groupes imbriqués sont pris en charge. Le compte local `ADMIN_USERNAME` reste disponible en secours si le contrôleur de domaine est injoignable ; videz ces variables pour le désactiver.
 
 Pour LDAPS avec une autorité de certification interne, montez le certificat dans le conteneur (`- ./ca.crt:/ca.crt:ro`) et indiquez `LDAP_CA_FILE=/ca.crt`.
+
+### Double authentification (code à 6 chiffres)
+
+Chacun l'active dans **Réglages › Sécurité** : on scanne le QR code avec une application d'authentification (Google Authenticator, Microsoft Authenticator, 1Password, l'app **Mots de passe** de l'iPhone…), on saisit un premier code, et l'appli affiche **10 codes de secours** à usage unique à garder en lieu sûr.
+
+- Pour l'imposer à tout le monde : `MFA_REQUIRED=true` dans `.env`. Chaque membre devra l'activer à sa prochaine connexion (les sessions déjà ouvertes restent valides jusqu'à leur expiration).
+- Téléphone perdu et plus de codes de secours : un administrateur la réinitialise dans **Réglages › Administration › Membres** (icône bouclier) ; le membre la réactive ensuite.
+- Le téléphone doit être à l'heure (réglage automatique) : un décalage de plus de 30 secondes fait refuser les codes.
 
 ## Mises à jour
 

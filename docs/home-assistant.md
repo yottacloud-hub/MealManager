@@ -1,5 +1,9 @@
 # Intégration Home Assistant
 
+## 0. Activer l'intégration
+
+Dans **Réglages › Home Assistant & calendrier**, un administrateur peut activer ou désactiver séparément **Home Assistant** et le **calendrier** (activés par défaut). Désactivée, l'intégration répond « 404 » même avec un jeton valide, et sa configuration n'est plus affichée.
+
 ## 1. Créer un jeton
 
 Dans MealManager : **Réglages › Home Assistant & calendrier › Créer**. Copiez le jeton (affiché une seule fois). La page affiche aussi la configuration prête à copier, avec votre adresse.

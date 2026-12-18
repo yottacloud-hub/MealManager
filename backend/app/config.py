@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     cookie_secure: str = "auto"
     timezone: str = "Europe/Paris"
 
+    # Double authentification obligatoire pour tous les comptes
+    mfa_required: bool = False
+
     # Compte local de secours (utile pour la 1re config ou si l'AD est injoignable)
     admin_username: str = ""
     admin_password: str = ""

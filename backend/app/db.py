@@ -44,6 +44,12 @@ MIGRATIONS: list[str] = [
     "SELECT 1",
     # 2 : magasins (les tables stores / ingredient_stores sont créées par create_all)
     "ALTER TABLE shopping_items ADD COLUMN store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL",
+    # 3 : double authentification
+    "ALTER TABLE users ADD COLUMN mfa_enabled BOOLEAN NOT NULL DEFAULT 0;"
+    "ALTER TABLE users ADD COLUMN mfa_secret VARCHAR(64) NOT NULL DEFAULT '';"
+    "ALTER TABLE users ADD COLUMN mfa_pending_secret VARCHAR(64) NOT NULL DEFAULT '';"
+    "ALTER TABLE users ADD COLUMN mfa_recovery JSON NOT NULL DEFAULT '[]';"
+    "ALTER TABLE users ADD COLUMN mfa_last_step INTEGER NOT NULL DEFAULT 0",
 ]
 
 
