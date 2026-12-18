@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { BookOpen, Download, Heart, Plus, Search, Timer } from 'lucide-react'
+import { BookOpen, Check, CheckSquare, Download, Heart, Plus, Search, Timer } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { BulkActions } from '../components/BulkActions'
 import { PageHeader } from '../components/Layout'
 import { DIFFICULTIES, DifficultyBadge, DifficultyBars } from '../components/difficulty'
 import { Button, Chip, EmptyState, Input, PageLoader, RecipeImage } from '../components/ui'
@@ -66,6 +67,20 @@ export default function Recipes() {
 
   const qc = useQueryClient()
   const all = useQuery(recipesQuery)
+  // sélection multiple pour classer plusieurs recettes d'un coup
+  const [selecting, setSelecting] = useState(false)
+  const [picked, setPicked] = useState<Set<number>>(new Set())
+  const togglePick = (id: number) =>
+    setPicked((s) => {
+      const n = new Set(s)
+      if (n.has(id)) n.delete(id)
+      else n.add(id)
+      return n
+    })
+  const stopSelecting = () => {
+    setSelecting(false)
+    setPicked(new Set())
+  }
   // Filtrage sur l'appareil (instantané, et fonctionne hors ligne). Les ingrédients
   // sont pris dans les recettes complètes déjà en cache.
   const list = useMemo(() => {
@@ -93,18 +108,41 @@ export default function Recipes() {
         subtitle={recipes.data ? `${recipes.data.length} recette${recipes.data.length > 1 ? 's' : ''}` : ' '}
         title="Recettes"
         actions={
-          <>
-            <Link to="/recettes/nouvelle">
-              <Button variant="secondary">
-                <Plus className="size-4" /> Nouvelle
+          selecting ? (
+            <>
+              <Button
+                variant="secondary"
+                onClick={() =>
+                  setPicked(list.every((r) => picked.has(r.id)) ? new Set() : new Set(list.map((r) => r.id)))
+                }
+              >
+                {list.length && list.every((r) => picked.has(r.id)) ? 'Tout désélectionner' : 'Tout sélectionner'}
               </Button>
-            </Link>
-            <Link to="/recettes/importer">
-              <Button>
-                <Download className="size-4" /> Importer
+              <Button onClick={stopSelecting}>Terminé</Button>
+            </>
+          ) : (
+            <>
+              <Button
+                variant="secondary"
+                onClick={() => setSelecting(true)}
+                disabled={!all.data?.length}
+                aria-label="Sélectionner des recettes"
+                title="Sélectionner des recettes"
+              >
+                <CheckSquare className="size-4" /> <span className="hidden sm:inline">Sélectionner</span>
               </Button>
-            </Link>
-          </>
+              <Link to="/recettes/nouvelle">
+                <Button variant="secondary">
+                  <Plus className="size-4" /> Nouvelle
+                </Button>
+              </Link>
+              <Link to="/recettes/importer">
+                <Button>
+                  <Download className="size-4" /> Importer
+                </Button>
+              </Link>
+            </>
+          )
         }
       />
 
@@ -173,16 +211,37 @@ export default function Recipes() {
             <Link
               key={r.id}
               to={`/recettes/${r.id}`}
+              onClick={(e) => {
+                if (!selecting) return
+                e.preventDefault()
+                togglePick(r.id)
+              }}
+              aria-pressed={selecting ? picked.has(r.id) : undefined}
               style={{ animationDelay: `${Math.min(i, 12) * 25}ms` }}
-              className="group animate-pop flex flex-col overflow-hidden rounded-[24px] bg-surface shadow-soft transition hover:-translate-y-0.5 hover:shadow-lg"
+              className={clsx(
+                'group animate-pop relative flex flex-col overflow-hidden rounded-[24px] bg-surface shadow-soft transition hover:-translate-y-0.5 hover:shadow-lg',
+                selecting && picked.has(r.id) && 'outline-4 outline-offset-2 outline-accent',
+              )}
             >
+              {selecting && (
+                <span
+                  className={clsx(
+                    'absolute top-2.5 left-2.5 z-10 flex size-8 items-center justify-center rounded-full border-2 transition',
+                    picked.has(r.id)
+                      ? 'border-accent bg-accent text-white'
+                      : 'border-white bg-black/20 backdrop-blur-md',
+                  )}
+                >
+                  {picked.has(r.id) && <Check className="size-4.5" strokeWidth={3} />}
+                </span>
+              )}
               <div className="relative aspect-[4/3] overflow-hidden">
                 <RecipeImage
                   image={r.image}
                   name={r.name}
                   className="size-full transition duration-500 group-hover:scale-[1.04]"
                 />
-                <FavoriteButton recipe={r} className="absolute top-2.5 right-2.5 size-9" />
+                {!selecting && <FavoriteButton recipe={r} className="absolute top-2.5 right-2.5 size-9" />}
               </div>
               <div className="flex flex-1 flex-col p-3.5 sm:p-4">
                 <h3 className="font-display line-clamp-2 text-[17px] leading-snug font-semibold sm:text-lg">
@@ -203,6 +262,15 @@ export default function Recipes() {
             </Link>
           ))}
         </div>
+      )}
+      {selecting && (
+        <>
+          <div className="h-36" />
+          <BulkActions
+            selected={(all.data ?? []).filter((r) => picked.has(r.id))}
+            onDeleted={() => setPicked(new Set())}
+          />
+        </>
       )}
     </>
   )
