@@ -1,3 +1,4 @@
+import json
 import logging
 from contextlib import asynccontextmanager
 
@@ -48,9 +49,30 @@ for r in (auth.router, recipes.router, planner.router, shopping.router, stores.r
     app.include_router(r)
 
 
+def _read_build() -> str:
+    """Identifiant de la compilation de l'interface (écrit par Vite dans build.json)."""
+    try:
+        return str(json.loads((settings.static_dir / "build.json").read_text())["build"])
+    except (OSError, ValueError, KeyError):
+        return ""
+
+
+BUILD = _read_build()
+
+
+@app.middleware("http")
+async def build_header(request: Request, call_next):
+    # L'interface compare cet identifiant au sien : différent = nouvelle version déployée,
+    # elle se met à jour toute seule (cache hors ligne de l'iPhone compris).
+    response = await call_next(request)
+    if BUILD and request.url.path.startswith("/api/"):
+        response.headers["X-App-Build"] = BUILD
+    return response
+
+
 @app.get("/api/health", include_in_schema=False)
 def health():
-    return {"status": "ok", "version": VERSION}
+    return {"status": "ok", "version": VERSION, "build": BUILD}
 
 
 app.mount("/media", StaticFiles(directory=settings.images_dir), name="media")

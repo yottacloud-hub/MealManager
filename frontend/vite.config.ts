@@ -3,8 +3,20 @@ import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
+// Identifiant unique de cette compilation : intégré à l'appli et écrit dans build.json,
+// que le serveur renvoie (en-tête X-App-Build) pour signaler une nouvelle version.
+const BUILD_ID = Date.now().toString(36)
+
 export default defineConfig({
+  define: { __BUILD_ID__: JSON.stringify(BUILD_ID) },
   plugins: [
+    {
+      name: 'mealmanager-build-id',
+      apply: 'build',
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: 'build.json', source: JSON.stringify({ build: BUILD_ID }) })
+      },
+    },
     react(),
     tailwindcss(),
     VitePWA({
