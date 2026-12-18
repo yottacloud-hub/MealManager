@@ -13,14 +13,14 @@ L’icône « MealManager » s'ouvre en plein écran, sans barre Safari, avec ba
 
 L'adresse `https://repas.mondomaine.fr/recettes/importer?url=<lien>` importe directement la recette. Pour l'avoir dans la feuille de partage :
 
-1. App **Raccourcis** › **+** › nommez-le « Ajouter à Repas ».
+1. App **Raccourcis** › **+** › nommez-le « Ajouter à MealManager ».
 2. Réglages du raccourci (ⓘ) › activez **Afficher dans la feuille de partage**, types : *URL*.
 3. Actions :
    - **Encoder en URL** : *Entrée du raccourci*
    - **Texte** : `https://repas.mondomaine.fr/recettes/importer?url=` suivi de la variable *Texte encodé*
    - **Ouvrir les URL** : *Texte*
 
-Sur une page de recette dans Safari : **Partager › Ajouter à Repas** → la recette est importée et s'affiche.
+Sur une page de recette dans Safari : **Partager › Ajouter à MealManager** → la recette est importée et s'affiche.
 
 ## Le menu dans le Calendrier de l'iPhone
 
