@@ -101,6 +101,13 @@ export class ApiError extends Error {
 let onUnauthorized: () => void = () => {}
 export const setUnauthorizedHandler = (fn: () => void) => (onUnauthorized = fn)
 
+/**
+ * JSON en ASCII pur : les accents deviennent \u00e9. C'est du JSON standard (le serveur lit
+ * le même texte), mais les WAF stricts refusent les octets hors ASCII (Sophos XG, règle 920272).
+ */
+export const asciiJson = (v: unknown) =>
+  JSON.stringify(v).replace(/[\u007f-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
+
 export async function api<T = unknown>(
   path: string,
   opts: RequestInit & { json?: unknown; timeout?: number } = {},
@@ -108,6 +115,13 @@ export async function api<T = unknown>(
   const { json, timeout = 20_000, ...init } = opts
   const headers = new Headers(init.headers)
   if (json !== undefined) headers.set('Content-Type', 'application/json')
+  // WAF stricts (Sophos XG) : seules GET et POST passent (règle 911100) -> la vraie méthode
+  // voyage dans un en-tête que le serveur interprète
+  const method = (init.method ?? 'GET').toUpperCase()
+  if (method === 'PUT' || method === 'PATCH' || method === 'DELETE') {
+    headers.set('X-HTTP-Method-Override', method)
+    init.method = 'POST'
+  }
   let res: Response
   try {
     res = await fetch(path, {
@@ -115,7 +129,7 @@ export async function api<T = unknown>(
       signal: AbortSignal.timeout(timeout),
       ...init,
       headers,
-      body: json !== undefined ? JSON.stringify(json) : init.body,
+      body: json !== undefined ? asciiJson(json) : init.body,
     })
   } catch {
     onlineManager.setOnline(false)
