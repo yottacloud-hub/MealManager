@@ -66,7 +66,13 @@ def _clean(data: dict) -> dict:
     data["choices"] = _clean_choices(data.get("choices", []))
     data["ingredients"] = [x.strip() for x in data.get("ingredients", []) if x.strip()]
     data["instructions"] = [x.strip() for x in data.get("instructions", []) if x.strip()]
-    data["tags"] = sorted({t.strip() for t in data.get("tags", []) if t.strip()}, key=str.lower)
+    # sans doublons à la casse et aux accents près (« plat » = « Plat »)
+    tags: dict[str, str] = {}
+    for t in data.get("tags", []):
+        t = " ".join(t.split())
+        if t:
+            tags.setdefault(_norm(t), t)
+    data["tags"] = sorted(tags.values(), key=_norm)
     return data
 
 

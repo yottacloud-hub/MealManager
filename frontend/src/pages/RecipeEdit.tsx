@@ -3,6 +3,7 @@ import { ArrowLeft, ImagePlus, X } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { DifficultyPicker } from '../components/difficulty'
+import { TagsInput } from '../components/TagsInput'
 import { ChoicesEditor, fromDrafts, toDrafts, type GroupDraft } from '../components/ChoicesEditor'
 import { IngredientsEditor, lookupStores, newRow, type IngredientRow } from '../components/IngredientsEditor'
 import { Button, IconButton, Input, Label, PageLoader, RecipeImage, Textarea, useToast } from '../components/ui'
@@ -50,7 +51,7 @@ export default function RecipeEdit() {
   const [rows, setRows] = useState<IngredientRow[]>(() => [newRow()])
   const [groups, setGroups] = useState<GroupDraft[]>([])
   const [steps, setSteps] = useState('')
-  const [tags, setTags] = useState('')
+  const [tags, setTags] = useState<string[]>([])
   const [uploading, setUploading] = useState(false)
 
   useEffect(() => {
@@ -88,7 +89,7 @@ export default function RecipeEdit() {
         )
       })
       setSteps(existing.data.instructions.join('\n\n'))
-      setTags(existing.data.tags.join(', '))
+      setTags(existing.data.tags)
     }
   }, [existing.data])
 
@@ -106,7 +107,7 @@ export default function RecipeEdit() {
         instructions: (/\n\s*\n/.test(steps) ? steps.split(/\n\s*\n/) : steps.split('\n')).map((s) =>
           s.replace(/\s*\n\s*/g, ' ').trim(),
         ),
-        tags: tags.split(','),
+        tags,
       }
       return id
         ? api<Recipe>(`/api/recipes/${id}`, { method: 'PUT', json: body })
@@ -246,10 +247,10 @@ export default function RecipeEdit() {
             <Label>Difficulté</Label>
             <DifficultyPicker value={f.difficulty ?? null} onChange={(v) => set('difficulty', v)} />
           </div>
-          <label>
-            <Label hint="séparées par des virgules">Catégories</Label>
-            <Input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Plat, Hiver, Végétarien" />
-          </label>
+          <div>
+            <Label hint="choisissez ou créez">Catégories</Label>
+            <TagsInput value={tags} onChange={setTags} />
+          </div>
         </Card>
 
         <Card title="Ingrédients">
