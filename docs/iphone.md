@@ -7,7 +7,7 @@ Pas besoin de l'App Store : MealManager est une **application web installable** 
 1. Ouvrez `https://repas.mondomaine.fr` dans **Safari** et connectez-vous.
 2. Touchez **Partager** puis **Sur l'écran d'accueil**.
 
-L'icône « Repas » s'ouvre en plein écran, sans barre Safari, avec barre d'onglets en bas, mode sombre automatique et photos en cache. La session reste ouverte 30 jours (`SESSION_DAYS`).
+L’icône « MealManager » s'ouvre en plein écran, sans barre Safari, avec barre d'onglets en bas, mode sombre automatique et photos en cache. La session reste ouverte 30 jours (`SESSION_DAYS`).
 
 ## Importer une recette depuis Safari (raccourci « Partager »)
 
