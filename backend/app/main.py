@@ -9,7 +9,7 @@ from sqlalchemy import select
 from .config import get_settings
 from .db import SessionLocal, migrate
 from .models import User
-from .routers import auth, integrations, planner, recipes, shopping
+from .routers import auth, integrations, planner, recipes, shopping, stores
 from .security import hash_password, verify_password
 from .version import VERSION
 
@@ -44,7 +44,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="MealManager", version=VERSION, lifespan=lifespan,
               docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
 
-for r in (auth.router, recipes.router, planner.router, shopping.router, integrations.router):
+for r in (auth.router, recipes.router, planner.router, shopping.router, stores.router, integrations.router):
     app.include_router(r)
 
 
@@ -70,6 +70,13 @@ async def spa_fallback(request: Request, exc):
     candidate = (static / path.lstrip("/")).resolve()
     if candidate.is_file() and static.resolve() in candidate.parents:
         return FileResponse(candidate)
+    name = path.rsplit("/", 1)[-1]
+    if name.startswith("apple-touch-icon") and name.endswith(".png"):
+        # iOS essaie aussi /apple-touch-icon-120x120.png, -precomposed, etc.
+        return FileResponse(static / "apple-touch-icon.png")
+    if "." in name:
+        # fichier absent : vraie 404 (et non la page HTML, que iOS prendrait pour une image)
+        return JSONResponse({"detail": "Introuvable"}, status_code=404)
     index = static / "index.html"
     if index.exists():
         return FileResponse(index, headers={"Cache-Control": "no-cache"})

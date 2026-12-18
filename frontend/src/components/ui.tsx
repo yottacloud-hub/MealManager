@@ -237,6 +237,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setToasts((t) => [...t, { id, text, tone }])
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3500)
   }, [])
+  useEffect(() => {
+    const h = (e: Event) => push(`Synchronisation : ${(e as CustomEvent<string>).detail}`, 'error')
+    window.addEventListener('mm:sync-error', h)
+    return () => window.removeEventListener('mm:sync-error', h)
+  }, [push])
   return (
     <ToastCtx.Provider value={push}>
       {children}

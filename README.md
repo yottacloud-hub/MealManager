@@ -4,7 +4,8 @@ Une application simple et jolie pour planifier les repas de la semaine, ranger l
 
 - **Semaine** : midi et soir (+ petit-déj et goûter en option), glisser-déposer, « compléter au hasard ».
 - **Recettes** : import en collant un lien (Marmiton, 750g, Cuisine AZ, Jow, Ricardo… plus de 500 sites), photos, favoris, notes, mode cuisine (l'écran reste allumé).
-- **Courses** : générées depuis le menu, regroupées par recette, synchronisées entre téléphones.
+- **Courses** : générées depuis le menu, triées par **magasin** (l'appli retient le magasin de chaque ingrédient) ou par recette, synchronisées entre téléphones.
+- **Hors ligne** : menu, recettes et courses restent consultables sans réseau ; les modifications sont mises en file d'attente et synchronisées au retour de la connexion.
 - **Active Directory** : connexion avec les comptes du domaine, restreinte à un groupe, et un groupe admin.
 - **iPhone** : s'installe sur l'écran d'accueil comme une vraie app (PWA), mode sombre automatique.
 - **Home Assistant** : capteur « Repas du jour » + calendrier ICS (aussi utilisable dans le Calendrier de l'iPhone).

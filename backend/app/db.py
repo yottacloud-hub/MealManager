@@ -1,6 +1,6 @@
 from collections.abc import Iterator
 
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from .config import get_settings
@@ -42,19 +42,25 @@ def get_db() -> Iterator[Session]:
 MIGRATIONS: list[str] = [
     # 1 : schéma initial créé par create_all (rien à faire)
     "SELECT 1",
+    # 2 : magasins (les tables stores / ingredient_stores sont créées par create_all)
+    "ALTER TABLE shopping_items ADD COLUMN store_id INTEGER REFERENCES stores(id) ON DELETE SET NULL",
 ]
 
 
 def migrate() -> None:
     from . import models  # noqa: F401  (enregistre les tables)
 
+    fresh = "users" not in inspect(engine).get_table_names()
     Base.metadata.create_all(engine)
     with engine.begin() as conn:
         conn.execute(text("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)"))
         row = conn.execute(text("SELECT version FROM schema_version")).first()
-        current = row[0] if row else 0
         if row is None:
-            conn.execute(text("INSERT INTO schema_version (version) VALUES (0)"))
+            # base neuve : create_all a déjà créé le schéma à jour
+            current = len(MIGRATIONS) if fresh else 0
+            conn.execute(text("INSERT INTO schema_version (version) VALUES (:v)"), {"v": current})
+        else:
+            current = row[0]
         for i, sql in enumerate(MIGRATIONS[current:], start=current + 1):
             for stmt in filter(None, (s.strip() for s in sql.split(";"))):
                 conn.execute(text(stmt))

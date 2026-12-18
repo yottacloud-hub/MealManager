@@ -17,10 +17,12 @@ import {
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Button, IconButton, Modal, PageLoader, RecipeImage, useToast } from '../components/ui'
-import { api, type Recipe, type Slot } from '../lib/api'
+import { api, type PlanEntry, type Recipe, type ShoppingItem, type Slot } from '../lib/api'
+import { patchCache, tempId, useSend } from '../lib/offline'
+import { recipeQuery, shoppingQuery } from '../lib/queries'
 import { useAppSettings } from '../lib/auth'
-import { SLOT_LONG, addDays, dayShort, iso, minutes } from '../lib/dates'
-import { FavoriteButton } from './Recipes'
+import { SLOT_LONG, addDays, dayShort, iso, minutes, parseIso } from '../lib/dates'
+import { FavoriteButton, useRecipePatch } from './Recipes'
 
 function PlanModal({ recipe, open, onClose }: { recipe: Recipe; open: boolean; onClose: () => void }) {
   const settings = useAppSettings()
@@ -29,14 +31,22 @@ function PlanModal({ recipe, open, onClose }: { recipe: Recipe; open: boolean; o
   const [slot, setSlot] = useState<Slot>(slots.includes('dinner') ? 'dinner' : slots[0])
   const qc = useQueryClient()
   const toast = useToast()
-  const m = useMutation({
-    mutationFn: () => api('/api/plan', { method: 'POST', json: { day, slot, recipe_id: recipe.id } }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['plan'] })
-      toast('Ajouté au menu')
-      onClose()
-    },
-  })
+  const send = useSend()
+  function addToPlan() {
+    send({ path: '/api/plan', method: 'POST', json: { day, slot, recipe_id: recipe.id } }, () => {
+      // ajout immédiat dans la semaine concernée (si elle est en cache)
+      for (const [key] of qc.getQueriesData<PlanEntry[]>({ queryKey: ['plan'] })) {
+        const start = String(key[1])
+        if (day >= start && day <= iso(addDays(parseIso(start), 6)))
+          patchCache<PlanEntry[]>(qc, key, (old) => [
+            ...old,
+            { id: tempId(), day, slot, recipe_id: recipe.id, title: '', note: '', recipe },
+          ])
+      }
+    })
+    toast('Ajouté au menu')
+    onClose()
+  }
   const days = Array.from({ length: 14 }, (_, i) => addDays(new Date(), i))
   return (
     <Modal open={open} onClose={onClose} title="Ajouter au menu">
@@ -71,7 +81,7 @@ function PlanModal({ recipe, open, onClose }: { recipe: Recipe; open: boolean; o
           </button>
         ))}
       </div>
-      <Button size="lg" className="w-full" onClick={() => m.mutate()} loading={m.isPending}>
+      <Button size="lg" className="w-full" onClick={addToPlan}>
         <CalendarPlus className="size-4" /> Ajouter
       </Button>
     </Modal>
@@ -79,15 +89,11 @@ function PlanModal({ recipe, open, onClose }: { recipe: Recipe; open: boolean; o
 }
 
 function Stars({ recipe }: { recipe: Recipe }) {
-  const qc = useQueryClient()
-  const m = useMutation({
-    mutationFn: (rating: number) => api(`/api/recipes/${recipe.id}`, { method: 'PATCH', json: { rating } }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['recipe', String(recipe.id)] }),
-  })
+  const patch = useRecipePatch()
   return (
     <div className="flex" aria-label="Note">
       {[1, 2, 3, 4, 5].map((n) => (
-        <button key={n} onClick={() => m.mutate(recipe.rating === n ? 0 : n)} className="p-0.5" aria-label={`${n} étoiles`}>
+        <button key={n} onClick={() => patch(recipe.id, { rating: recipe.rating === n ? 0 : n })} className="p-0.5" aria-label={`${n} étoiles`}>
           <Star
             className={clsx('size-5 transition', n <= recipe.rating ? 'fill-amber-400 text-amber-400' : 'text-line')}
           />
@@ -102,7 +108,8 @@ export default function RecipeDetail() {
   const nav = useNavigate()
   const qc = useQueryClient()
   const toast = useToast()
-  const r = useQuery({ queryKey: ['recipe', id], queryFn: () => api<Recipe>(`/api/recipes/${id}`) })
+  const r = useQuery(recipeQuery(id!))
+  const send = useSend()
   const [checked, setChecked] = useState<Set<number>>(new Set())
   const [doneSteps, setDoneSteps] = useState<Set<number>>(new Set())
   const [planOpen, setPlanOpen] = useState(false)
@@ -127,15 +134,16 @@ export default function RecipeDetail() {
       nav('/recettes')
     },
   })
-  const toShopping = useMutation({
-    mutationFn: async (items: string[]) => {
-      for (const text of items) await api('/api/shopping', { method: 'POST', json: { text, source: r.data!.name } })
-    },
-    onSuccess: (_, items) => {
-      qc.invalidateQueries({ queryKey: ['shopping'] })
-      toast(`${items.length} ingrédient${items.length > 1 ? 's' : ''} ajouté${items.length > 1 ? 's' : ''} aux courses`)
-    },
-  })
+  function toShopping(items: string[]) {
+    for (const text of items)
+      send({ path: '/api/shopping', method: 'POST', json: { text, source: r.data!.name } }, () =>
+        patchCache<ShoppingItem[]>(qc, shoppingQuery.queryKey, (old) => [
+          ...old,
+          { id: tempId(), text, checked: false, source: r.data!.name, store_id: null },
+        ]),
+      )
+    toast(`${items.length} ingrédient${items.length > 1 ? 's' : ''} ajouté${items.length > 1 ? 's' : ''} aux courses`)
+  }
 
   if (r.isLoading) return <PageLoader />
   if (!r.data) return <div className="py-20 text-center text-muted">Recette introuvable.</div>
@@ -249,8 +257,7 @@ export default function RecipeDetail() {
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => toShopping.mutate(selection)}
-                loading={toShopping.isPending}
+                onClick={() => toShopping(selection)}
                 title="Ajouter aux courses"
               >
                 <ShoppingBasket className="size-4" /> {checked.size ? `(${checked.size})` : 'Tout'}

@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { patchCache, tempId, useSend } from '../lib/offline'
+import { cachedRecipe, planQuery } from '../lib/queries'
 import clsx from 'clsx'
 import {
   ArrowRightLeft,
@@ -47,42 +49,44 @@ export default function Week() {
   const qc = useQueryClient()
   const toast = useToast()
   const nav = useNavigate()
-  const key = ['plan', range.start]
-
-  const plan = useQuery({
-    queryKey: key,
-    queryFn: () => api<PlanEntry[]>(`/api/plan?start=${range.start}&end=${range.end}`),
-  })
+  const key = planQuery(start).queryKey
+  const plan = useQuery(planQuery(start))
   const refresh = () => qc.invalidateQueries({ queryKey: ['plan'] })
+  const send = useSend()
 
   const [target, setTarget] = useState<Target | null>(null)
   const [sheet, setSheet] = useState<PlanEntry | null>(null)
   const [dragOver, setDragOver] = useState<string | null>(null)
 
-  const add = useMutation({
-    mutationFn: async (v: { recipe_id?: number; title?: string }) => {
-      if (!target) return
-      if (target.replace) {
-        await api(`/api/plan/${target.replace.id}`, {
-          method: 'PATCH',
-          json: { recipe_id: v.recipe_id ?? null, title: v.title ?? '' },
-        })
-      } else {
-        await api('/api/plan', { method: 'POST', json: { day: target.day, slot: target.slot, ...v } })
-      }
-    },
-    onSuccess: refresh,
-    onError: (e) => toast((e as Error).message, 'error'),
-  })
-  const remove = useMutation({
-    mutationFn: (id: number) => api(`/api/plan/${id}`, { method: 'DELETE' }),
-    onSuccess: refresh,
-  })
-  const move = useMutation({
-    mutationFn: (v: { id: number; day: string; slot: Slot }) =>
-      api(`/api/plan/${v.id}`, { method: 'PATCH', json: { day: v.day, slot: v.slot } }),
-    onSuccess: refresh,
-  })
+  // Modifications du menu : affichées tout de suite, envoyées via la file (hors ligne compris)
+  const update = (fn: (old: PlanEntry[]) => PlanEntry[]) => patchCache<PlanEntry[]>(qc, key, fn)
+  function add(v: { recipe_id?: number; title?: string }) {
+    if (!target) return
+    const recipe = v.recipe_id ? cachedRecipe(qc, v.recipe_id) : null
+    if (target.replace) {
+      const id = target.replace.id
+      send({ path: `/api/plan/${id}`, method: 'PATCH', json: { recipe_id: v.recipe_id ?? null, title: v.title ?? '' } }, () =>
+        update((old) =>
+          old.map((e) => (e.id === id ? { ...e, recipe_id: v.recipe_id ?? null, title: v.title ?? '', recipe } : e)),
+        ),
+      )
+    } else {
+      const { day, slot } = target
+      send({ path: '/api/plan', method: 'POST', json: { day, slot, ...v } }, () =>
+        update((old) => [
+          ...old,
+          { id: tempId(), day, slot, recipe_id: v.recipe_id ?? null, title: v.title ?? '', note: '', recipe },
+        ]),
+      )
+    }
+  }
+  const remove = (id: number) =>
+    send({ path: `/api/plan/${id}`, method: 'DELETE' }, () => update((old) => old.filter((e) => e.id !== id)))
+  const move = (v: { id: number; day: string; slot: Slot }) =>
+    send({ path: `/api/plan/${v.id}`, method: 'PATCH', json: { day: v.day, slot: v.slot } }, () =>
+      update((old) => old.map((e) => (e.id === v.id ? { ...e, day: v.day, slot: v.slot } : e))),
+    )
+
   const autofill = useMutation({
     mutationFn: () => api('/api/plan/autofill', { method: 'POST', json: range }),
     onSuccess: () => {
@@ -98,6 +102,7 @@ export default function Week() {
       toast('Ingrédients ajoutés à la liste de courses')
       nav('/courses')
     },
+    onError: (e) => toast((e as Error).message, 'error'),
   })
 
   const today = iso(new Date())
@@ -111,7 +116,7 @@ export default function Week() {
     setDragOver(null)
     const id = Number(e.dataTransfer.getData('text/meal'))
     const entry = entries.find((x) => x.id === id)
-    if (entry && (entry.day !== day || entry.slot !== slot)) move.mutate({ id, day, slot })
+    if (entry && entry.id > 0 && (entry.day !== day || entry.slot !== slot)) move({ id, day, slot })
   }
 
   return (
@@ -254,10 +259,11 @@ export default function Week() {
                           items.map((e) => (
                             <button
                               key={e.id}
-                              draggable
+                              draggable={e.id > 0}
+                              disabled={e.id < 0}
                               onDragStart={(ev) => ev.dataTransfer.setData('text/meal', String(e.id))}
                               onClick={() => setSheet(e)}
-                              className="group flex h-[72px] items-center gap-3 rounded-[20px] bg-surface-2/70 p-2 text-left transition hover:bg-surface-2 active:scale-[0.99]"
+                              className="group flex h-[72px] disabled:opacity-60 items-center gap-3 rounded-[20px] bg-surface-2/70 p-2 text-left transition hover:bg-surface-2 active:scale-[0.99]"
                             >
                               {e.recipe ? (
                                 <RecipeImage
@@ -301,7 +307,7 @@ export default function Week() {
             ? `${SLOT_LONG[target.slot]} · ${longDate(parseIso(target.day))}`
             : ''
         }
-        onPick={(v) => add.mutate(v)}
+        onPick={add}
       />
 
       <Modal open={!!sheet} onClose={() => setSheet(null)} title={sheet ? SLOT_LONG[sheet.slot] + ' · ' + longDate(parseIso(sheet.day)) : ''}>
@@ -334,7 +340,7 @@ export default function Week() {
                   variant="danger"
                   size="lg"
                   onClick={() => {
-                    remove.mutate(sheet.id)
+                    remove(sheet.id)
                     setSheet(null)
                   }}
                 >

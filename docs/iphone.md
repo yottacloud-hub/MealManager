@@ -9,6 +9,25 @@ Pas besoin de l'App Store : MealManager est une **application web installable** 
 
 L’icône « MealManager » s'ouvre en plein écran, sans barre Safari, avec barre d'onglets en bas, mode sombre automatique et photos en cache. La session reste ouverte 30 jours (`SESSION_DAYS`).
 
+## Hors ligne (supermarché, cave…)
+
+L'appli garde sur le téléphone une copie du menu de la semaine (et de la suivante), de toutes les recettes et de la liste de courses. Sans réseau :
+
+- tout reste consultable, y compris le pas-à-pas des recettes ;
+- cocher, ajouter ou retirer un article, changer le magasin d'un article, modifier le menu : c'est enregistré tout de suite et un badge **Hors ligne · 3** indique les modifications en attente ;
+- au retour du réseau (ou à la prochaine ouverture de l'appli), tout est envoyé au serveur, dans l'ordre.
+
+Ce qui demande le réseau : importer ou modifier une recette, générer la liste depuis le menu, « Compléter au hasard ». Si deux personnes modifient le même article hors ligne, la dernière synchronisée l'emporte.
+
+iOS ne synchronise pas en arrière-plan : l'envoi se fait quand l'appli est ouverte.
+
+## L'icône n'apparaît pas sur l'écran d'accueil ?
+
+iOS télécharge l'icône au moment de l'ajout et ne la met jamais à jour ensuite.
+
+1. Vérifiez que le **certificat HTTPS est valide** pour le nom utilisé (pas d'avertissement « Non sécurisé » dans Safari) : avec un certificat refusé, iOS ne récupère pas l'icône et affiche une capture ou une lettre.
+2. Supprimez l'icône de l'écran d'accueil, ouvrez l'appli dans Safari, rechargez la page, puis refaites **Partager › Sur l'écran d'accueil**.
+
 ## Importer une recette depuis Safari (raccourci « Partager »)
 
 L'adresse `https://repas.mondomaine.fr/recettes/importer?url=<lien>` importe directement la recette. Pour l'avoir dans la feuille de partage :

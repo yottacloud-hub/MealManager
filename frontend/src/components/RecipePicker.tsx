@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Heart, Search, Timer } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api, type RecipeSummary } from '../lib/api'
+import { recipesQuery } from '../lib/queries'
 import { minutes } from '../lib/dates'
 import { Button, Input, Modal, RecipeImage, Spinner } from './ui'
 
@@ -27,11 +27,7 @@ export default function RecipePicker({
 }) {
   const [q, setQ] = useState('')
   const [free, setFree] = useState('')
-  const recipes = useQuery({
-    queryKey: ['recipes', '', '', false],
-    queryFn: () => api<RecipeSummary[]>('/api/recipes'),
-    enabled: open,
-  })
+  const recipes = useQuery({ ...recipesQuery, enabled: open })
   const list = useMemo(() => {
     const words = norm(q).split(/\s+/).filter(Boolean)
     return (recipes.data ?? [])

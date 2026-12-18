@@ -10,6 +10,7 @@ from ..db import get_db
 from ..models import MealPlanEntry, Recipe, ShoppingItem, User
 from ..schemas import SLOTS, GenerateShoppingIn, PlanEntryIn, PlanEntryOut, PlanEntryPatch, ShoppingOut
 from ..security import current_user
+from .shopping import remembered_store
 
 router = APIRouter(prefix="/api/plan", tags=["planning"])
 
@@ -109,6 +110,7 @@ def generate_shopping(body: GenerateShoppingIn, db: Session = Depends(get_db), _
                 continue
             existing.add(key)
             pos += 1
-            db.add(ShoppingItem(text=ing, source=e.recipe.name, position=pos))
+            db.add(ShoppingItem(text=ing, source=e.recipe.name, position=pos,
+                                store_id=remembered_store(db, ing)))
     db.commit()
     return db.scalars(select(ShoppingItem).order_by(ShoppingItem.checked, ShoppingItem.position)).all()

@@ -1,26 +1,35 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
 import { BookOpen, Download, Heart, Plus, Search, Timer } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { PageHeader } from '../components/Layout'
 import { Button, Chip, EmptyState, Input, PageLoader, RecipeImage } from '../components/ui'
-import { api, type RecipeSummary } from '../lib/api'
+import type { Recipe, RecipeSummary } from '../lib/api'
+import { patchCache, useSend } from '../lib/offline'
+import { recipesQuery } from '../lib/queries'
 import { minutes } from '../lib/dates'
 
-export function FavoriteButton({ recipe, className }: { recipe: RecipeSummary; className?: string }) {
+/** Met à jour une recette dans tous les caches (liste + détail) */
+export function useRecipePatch() {
   const qc = useQueryClient()
-  const m = useMutation({
-    mutationFn: () => api(`/api/recipes/${recipe.id}`, { method: 'PATCH', json: { favorite: !recipe.favorite } }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['recipes'] }).then(() => qc.invalidateQueries({ queryKey: ['recipe'] })),
-  })
+  const send = useSend()
+  return (id: number, patch: Partial<Pick<RecipeSummary, 'favorite' | 'rating'>>) =>
+    send({ path: `/api/recipes/${id}`, method: 'PATCH', json: patch }, () => {
+      patchCache<RecipeSummary[]>(qc, recipesQuery.queryKey, (old) => old.map((r) => (r.id === id ? { ...r, ...patch } : r)))
+      patchCache<RecipeSummary>(qc, ['recipe', String(id)], (old) => ({ ...old, ...patch }))
+    })
+}
+
+export function FavoriteButton({ recipe, className }: { recipe: RecipeSummary; className?: string }) {
+  const patch = useRecipePatch()
   return (
     <button
       aria-label={recipe.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}
       onClick={(e) => {
         e.preventDefault()
         e.stopPropagation()
-        m.mutate()
+        patch(recipe.id, { favorite: !recipe.favorite })
       }}
       className={clsx(
         'flex size-10 items-center justify-center rounded-full backdrop-blur-md transition active:scale-90',
@@ -32,6 +41,12 @@ export function FavoriteButton({ recipe, className }: { recipe: RecipeSummary; c
     </button>
   )
 }
+
+const norm = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
 
 export default function Recipes() {
   const [params, setParams] = useSearchParams()
@@ -45,15 +60,27 @@ export default function Recipes() {
     setParams(p, { replace: true })
   }
 
-  const recipes = useQuery({
-    queryKey: ['recipes', q, tag, fav],
-    queryFn: () =>
-      api<RecipeSummary[]>(
-        `/api/recipes?q=${encodeURIComponent(q)}&tag=${encodeURIComponent(tag)}&favorite=${fav}`,
-      ),
-    placeholderData: (prev) => prev,
-  })
-  const tags = useQuery({ queryKey: ['recipes', 'tags'], queryFn: () => api<string[]>('/api/recipes/tags') })
+  const qc = useQueryClient()
+  const all = useQuery(recipesQuery)
+  // Filtrage sur l'appareil (instantané, et fonctionne hors ligne). Les ingrédients
+  // sont pris dans les recettes complètes déjà en cache.
+  const list = useMemo(() => {
+    const words = norm(q).split(/\s+/).filter(Boolean)
+    return (all.data ?? []).filter((r) => {
+      if (fav && !r.favorite) return false
+      if (tag && !r.tags.some((t) => t.toLowerCase() === tag.toLowerCase())) return false
+      if (!words.length) return true
+      const full = qc.getQueryData<Recipe>(['recipe', String(r.id)])
+      const hay = norm([r.name, r.description, r.tags.join(' '), full?.ingredients.join(' ') ?? ''].join(' '))
+      return words.every((w) => hay.includes(w))
+    })
+  }, [all.data, q, tag, fav, qc])
+  const tags = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const r of all.data ?? []) for (const t of r.tags) if (!m.has(t.toLowerCase())) m.set(t.toLowerCase(), t)
+    return [...m.values()].sort((a, b) => a.localeCompare(b, 'fr'))
+  }, [all.data])
+  const recipes = { isLoading: all.isLoading, data: all.data ? list : undefined }
 
   return (
     <>
@@ -97,7 +124,7 @@ export default function Recipes() {
         <Chip active={!tag && !fav} onClick={() => setParams({}, { replace: true })}>
           Toutes
         </Chip>
-        {tags.data?.map((t) => (
+        {tags.map((t) => (
           <Chip key={t} active={tag === t} onClick={() => setParam('tag', tag === t ? '' : t)}>
             {t}
           </Chip>

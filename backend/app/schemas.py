@@ -105,11 +105,13 @@ class PlanEntryOut(ORM):
 class ShoppingIn(BaseModel):
     text: str = Field(min_length=1, max_length=500)
     source: str = ""
+    store_id: int | None = None  # absent : magasin mémorisé pour cet ingrédient
 
 
 class ShoppingPatch(BaseModel):
     text: str | None = None
     checked: bool | None = None
+    store_id: int | None = None  # null explicite = aucun magasin
 
 
 class ShoppingOut(ORM):
@@ -117,6 +119,24 @@ class ShoppingOut(ORM):
     text: str
     checked: bool
     source: str
+    store_id: int | None
+
+
+class StoreIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    color: str = Field("#d9623b", pattern=r"^#[0-9a-fA-F]{6}$")
+
+
+class StorePatch(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=80)
+    color: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")
+
+
+class StoreOut(ORM):
+    id: int
+    name: str
+    color: str
+    position: int
 
 
 class GenerateShoppingIn(BaseModel):
