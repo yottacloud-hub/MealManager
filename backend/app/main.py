@@ -60,6 +60,31 @@ def _read_build() -> str:
 BUILD = _read_build()
 
 
+class MethodOverride:
+    """POST + en-tête X-HTTP-Method-Override -> PUT / PATCH / DELETE.
+
+    Les WAF stricts (Sophos XG, règle 911100) n'autorisent que GET et POST :
+    l'interface envoie donc ses modifications en POST en précisant la vraie méthode.
+    Une requête inter-sites ne peut pas ajouter cet en-tête sans pré-vérification CORS.
+    """
+
+    ALLOWED = {b"PUT", b"PATCH", b"DELETE"}
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["method"] == "POST":
+            for k, v in scope["headers"]:
+                if k == b"x-http-method-override" and v.upper() in self.ALLOWED:
+                    scope = dict(scope, method=v.upper().decode())
+                    break
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(MethodOverride)
+
+
 @app.middleware("http")
 async def build_header(request: Request, call_next):
     # L'interface compare cet identifiant au sien : différent = nouvelle version déployée,
