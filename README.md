@@ -55,7 +55,7 @@ Chaque modification poussée sur `main` produit automatiquement une nouvelle ima
 docker compose pull && docker compose up -d
 ```
 
-C'est tout : la base de données se met à jour toute seule au démarrage. Pour ne plus y penser, décommentez le service **Watchtower** dans `docker-compose.yml` (mise à jour chaque nuit à 4 h). Pour figer une version, remplacez `latest` par un tag (`1.2`, `1.2.0`).
+C'est tout : la base de données se met à jour toute seule au démarrage. Pour ne plus y penser, décommentez le service **Watchtower** dans `docker-compose.yml` (mise à jour chaque nuit à 4 h). Le numéro de version installé est affiché dans **Réglages › Application** ; chaque image est aussi publiée sous ce numéro. Pour figer une version, remplacez `latest` par ce numéro (ex. `ghcr.io/yottacloud-hub/mealmanager:1.24`).
 
 ## Sauvegarde
 

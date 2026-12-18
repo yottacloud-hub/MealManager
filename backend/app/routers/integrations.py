@@ -18,7 +18,7 @@ from ..db import get_db
 from ..models import ApiToken, MealPlanEntry, User
 from ..schemas import SLOTS, AppSettingsIn, AppSettingsOut, TokenIn, TokenOut
 from ..security import admin_user, current_user, new_api_token, user_from_api_token
-from ..version import VERSION
+from ..version import BUILT_AT, COMMIT, VERSION
 from .planner import entries_between
 
 router = APIRouter(prefix="/api", tags=["intégrations"])
@@ -209,4 +209,4 @@ def backup(_: User = Depends(admin_user)):
 
 @router.get("/version")
 def version():
-    return {"version": VERSION}
+    return {"version": VERSION, "commit": COMMIT, "built_at": BUILT_AT or None}
