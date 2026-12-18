@@ -41,6 +41,9 @@ class Recipe(Base):
     cook_time: Mapped[int | None] = mapped_column(Integer, nullable=True)
     total_time: Mapped[int | None] = mapped_column(Integer, nullable=True)
     ingredients: Mapped[list] = mapped_column(JSON, default=list)
+    # Ingrédients au choix : [{"label": "Accompagnement",
+    #   "options": [{"name": "Frites", "ingredients": [...]}, {"name": "Légumes", ...}]}]
+    choices: Mapped[list] = mapped_column(JSON, default=list)
     instructions: Mapped[list] = mapped_column(JSON, default=list)
     tags: Mapped[list] = mapped_column(JSON, default=list)
     notes: Mapped[str] = mapped_column(Text, default="")
@@ -60,6 +63,7 @@ class MealPlanEntry(Base):
     title: Mapped[str] = mapped_column(String(300), default="")
     note: Mapped[str] = mapped_column(String(500), default="")
     position: Mapped[int] = mapped_column(Integer, default=0)
+    choices: Mapped[list] = mapped_column(JSON, default=list)  # option retenue pour chaque choix de la recette
     recipe: Mapped[Recipe | None] = relationship(lazy="joined")
 
 

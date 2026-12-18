@@ -9,9 +9,13 @@ RUN npm run build
 # ---------- 2) Application ----------
 FROM python:3.13-slim
 ARG APP_VERSION=dev
+ARG APP_COMMIT=
+ARG APP_BUILT_AT=
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     APP_VERSION=${APP_VERSION} \
+    APP_COMMIT=${APP_COMMIT} \
+    APP_BUILT_AT=${APP_BUILT_AT} \
     DATA_DIR=/data \
     STATIC_DIR=/app/static
 WORKDIR /app

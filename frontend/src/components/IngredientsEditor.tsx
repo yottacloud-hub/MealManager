@@ -40,9 +40,13 @@ export async function lookupStores(items: string[]): Promise<(number | null)[] |
 export function IngredientsEditor({
   rows,
   onChange,
+  hint = true,
+  placeholder = '200 g de farine',
 }: {
   rows: IngredientRow[]
   onChange: Dispatch<SetStateAction<IngredientRow[]>>
+  hint?: boolean
+  placeholder?: string
 }) {
   const stores = useQuery(storesQuery)
   const inputs = useRef(new Map<number, HTMLInputElement>())
@@ -133,7 +137,7 @@ export function IngredientsEditor({
                 onKeyDown={(e) => onKeyDown(e, row)}
                 onPaste={(e) => onPaste(e, row)}
                 enterKeyHint="next"
-                placeholder="200 g de farine"
+                placeholder={placeholder}
                 aria-label="Ingrédient"
                 className="h-12 min-w-0 flex-1 bg-transparent pl-4 text-[15px] outline-none placeholder:text-muted/70"
               />
@@ -170,10 +174,12 @@ export function IngredientsEditor({
       >
         <Plus className="size-4" /> Ajouter un ingrédient
       </button>
-      <p className="text-xs text-muted">
-        Astuce : Entrée passe à la ligne suivante, et coller une liste crée une ligne par ingrédient. Le magasin est
-        retenu pour cet ingrédient dans toutes les recettes et la liste de courses.
-      </p>
+      {hint && (
+        <p className="text-xs text-muted">
+          Astuce : Entrée passe à la ligne suivante, et coller une liste crée une ligne par ingrédient. Le magasin est
+          retenu pour cet ingrédient dans toutes les recettes et la liste de courses.
+        </p>
+      )}
       {picker && (
         <StorePicker
           open

@@ -170,6 +170,7 @@ def import_from_json(raw: str) -> list[dict]:
             "cook_time": _minutes(it.get("cookTime", it.get("cook_time"))),
             "total_time": _minutes(it.get("totalTime", it.get("total_time"))),
             "ingredients": _split_lines(it.get("recipeIngredient", it.get("ingredients", []))),
+            "choices": it.get("choices") if isinstance(it.get("choices"), list) else [],
             "instructions": _split_lines(instr),
             "tags": [k for k in kw if k][:10],
             "notes": it.get("notes", "") or "",

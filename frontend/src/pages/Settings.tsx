@@ -573,7 +573,7 @@ function Admin() {
 function AppVersion() {
   const server = useQuery({
     queryKey: ['version'],
-    queryFn: () => api<{ version: string }>('/api/version'),
+    queryFn: () => api<{ version: string; commit: string; built_at: string | null }>('/api/version'),
     staleTime: 0,
   })
   const [busy, setBusy] = useState(false)
@@ -585,8 +585,18 @@ function AppVersion() {
     >
       <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-surface-2/70 px-4 py-3">
         <div className="min-w-0 flex-1 text-sm">
-          <div className="font-medium">Version {server.data?.version ?? '…'}</div>
-          <div className="truncate text-xs text-muted">Interface {BUILD_ID || 'dev'}</div>
+          <div className="font-medium">
+            Version <span className="tabular-nums">{server.data?.version ?? '…'}</span>
+          </div>
+          <div className="text-xs text-muted" title={`Interface ${BUILD_ID || 'dev'}`}>
+            {[
+              server.data?.built_at &&
+                `du ${new Date(server.data.built_at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}`,
+              server.data?.commit,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </div>
         </div>
         <Button
           size="sm"

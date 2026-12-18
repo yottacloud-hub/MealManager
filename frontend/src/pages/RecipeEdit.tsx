@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ImagePlus, X } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
+import { ChoicesEditor, fromDrafts, toDrafts, type GroupDraft } from '../components/ChoicesEditor'
 import { IngredientsEditor, lookupStores, newRow, type IngredientRow } from '../components/IngredientsEditor'
 import { Button, IconButton, Input, Label, PageLoader, RecipeImage, Textarea, useToast } from '../components/ui'
 import { api, type Recipe, type RecipeInput } from '../lib/api'
@@ -45,6 +46,7 @@ export default function RecipeEdit() {
   })
   const [f, setF] = useState<RecipeInput>(EMPTY)
   const [rows, setRows] = useState<IngredientRow[]>(() => [newRow()])
+  const [groups, setGroups] = useState<GroupDraft[]>([])
   const [steps, setSteps] = useState('')
   const [tags, setTags] = useState('')
   const [uploading, setUploading] = useState(false)
@@ -66,6 +68,23 @@ export default function RecipeEdit() {
             ),
           )
       })
+      // ingrédients au choix, avec leurs magasins retenus
+      const drafts = toDrafts(existing.data.choices)
+      setGroups(drafts)
+      const optRows = drafts.flatMap((g) => g.options.flatMap((o) => o.rows))
+      lookupStores(optRows.map((r) => r.text)).then((st) => {
+        if (!st) return
+        const byKey = new Map(optRows.map((r, i) => [r.key, st[i]]))
+        setGroups((gs) =>
+          gs.map((g) => ({
+            ...g,
+            options: g.options.map((o) => ({
+              ...o,
+              rows: o.rows.map((r) => (r.store === null && byKey.has(r.key) ? { ...r, store: byKey.get(r.key)! } : r)),
+            })),
+          })),
+        )
+      })
       setSteps(existing.data.instructions.join('\n\n'))
       setTags(existing.data.tags.join(', '))
     }
@@ -76,8 +95,9 @@ export default function RecipeEdit() {
 
   const save = useMutation({
     mutationFn: () => {
-      const body: RecipeInput & { ingredient_stores: (number | null)[] } = {
+      const body: RecipeInput & { ingredient_stores: (number | null)[]; choice_stores: (number | null)[][][] } = {
         ...f,
+        ...fromDrafts(groups),
         ingredients: rows.map((r) => r.text),
         // 0 = aucun magasin, null = inchangé
         ingredient_stores: rows.map((r) => r.store),
@@ -228,6 +248,10 @@ export default function RecipeEdit() {
 
         <Card title="Ingrédients">
           <IngredientsEditor rows={rows} onChange={setRows} />
+          <div className="mt-2 border-t border-line pt-4">
+            <Label hint="demandé à l’ajout au menu">Au choix</Label>
+            <ChoicesEditor groups={groups} onChange={setGroups} />
+          </div>
         </Card>
 
         <Card title="Préparation">

@@ -24,6 +24,16 @@ class LoginIn(BaseModel):
     password: str = Field(min_length=1, max_length=256)
 
 
+class ChoiceOption(BaseModel):
+    name: str = Field("", max_length=120)
+    ingredients: list[str] = []
+
+
+class ChoiceGroup(BaseModel):
+    label: str = Field("", max_length=120)
+    options: list[ChoiceOption] = []
+
+
 class MfaCodeIn(BaseModel):
     code: str = Field(min_length=6, max_length=20)
     mfa_token: str | None = None  # étape de connexion (sinon : session en cours)
@@ -43,6 +53,7 @@ class RecipeIn(BaseModel):
     cook_time: int | None = None
     total_time: int | None = None
     ingredients: list[str] = []
+    choices: list[ChoiceGroup] = []
     instructions: list[str] = []
     tags: list[str] = []
     notes: str = ""
@@ -52,6 +63,8 @@ class RecipeIn(BaseModel):
     # l'ingrédient en général, pas seulement pour cette recette.
     # id = ce magasin, 0 = aucun magasin, None = ne rien changer.
     ingredient_stores: list[int | None] | None = None
+    # même principe pour les ingrédients des options : [choix][option][ingrédient]
+    choice_stores: list[list[list[int | None]]] | None = None
 
 
 class RecipePatch(BaseModel):
@@ -70,6 +83,7 @@ class RecipeSummary(ORM):
     cook_time: int | None
     rating: int
     favorite: bool
+    choices: list[ChoiceGroup] = []
 
 
 class RecipeOut(RecipeSummary):
@@ -96,6 +110,7 @@ class PlanEntryIn(BaseModel):
     recipe_id: int | None = None
     title: str = ""
     note: str = ""
+    choices: list[int] = []
 
 
 class PlanEntryPatch(BaseModel):
@@ -104,6 +119,7 @@ class PlanEntryPatch(BaseModel):
     recipe_id: int | None = None
     title: str | None = None
     note: str | None = None
+    choices: list[int] | None = None
 
 
 class PlanEntryOut(ORM):
@@ -113,6 +129,7 @@ class PlanEntryOut(ORM):
     recipe_id: int | None
     title: str
     note: str
+    choices: list[int] = []
     recipe: RecipeSummary | None
 
 
