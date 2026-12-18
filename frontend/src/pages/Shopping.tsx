@@ -1,81 +1,152 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { Check, ListChecks, Plus, ShoppingBasket, Trash2, X } from 'lucide-react'
+import { Check, Clock, Plus, ShoppingBasket, Store as StoreIcon, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { PageHeader } from '../components/Layout'
-import { Button, EmptyState, Input, Modal, PageLoader } from '../components/ui'
-import { api, type ShoppingItem } from '../lib/api'
+import { StoreDot, StorePicker } from '../components/stores'
+import { Button, Chip, EmptyState, Input, Modal, PageLoader } from '../components/ui'
+import type { ShoppingItem, Store } from '../lib/api'
+import { patchCache, tempId, useSend } from '../lib/offline'
+import { shoppingQuery, storesQuery } from '../lib/queries'
+
+type Filter = 'all' | 'none' | number
+type Group = 'store' | 'recipe' | 'flat'
+
+function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
+  const [v, setV] = useState<T>(() => {
+    const raw = localStorage.getItem(key)
+    return raw === null ? initial : (JSON.parse(raw) as T)
+  })
+  return [v, (n: T) => (localStorage.setItem(key, JSON.stringify(n)), setV(n))]
+}
 
 export default function Shopping() {
   const qc = useQueryClient()
+  const send = useSend()
   const [text, setText] = useState('')
-  const [grouped, setGrouped] = useState(() => localStorage.getItem('mm.groupShopping') !== '0')
+  const [filter, setFilter] = useStored<Filter>('mm.shopFilter', 'all')
+  const [group, setGroup] = useStored<Group>('mm.shopGroup', 'store')
   const [confirmAll, setConfirmAll] = useState(false)
-  const key = ['shopping']
+  const [picking, setPicking] = useState<ShoppingItem | null>(null)
   // Rafraîchissement régulier : pratique quand on fait les courses à deux
-  const items = useQuery({ queryKey: key, queryFn: () => api<ShoppingItem[]>('/api/shopping'), refetchInterval: 8000 })
+  const items = useQuery({ ...shoppingQuery, refetchInterval: 8000 })
+  const storesQ = useQuery(storesQuery)
+  const stores = storesQ.data ?? []
+  const storeById = new Map(stores.map((s) => [s.id, s]))
+  const key = shoppingQuery.queryKey
+  const update = (fn: (old: ShoppingItem[]) => ShoppingItem[]) => patchCache<ShoppingItem[]>(qc, key, fn)
 
-  const add = useMutation({
-    mutationFn: (t: string) => api('/api/shopping', { method: 'POST', json: { text: t } }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: key }),
-  })
-  const toggle = useMutation({
-    mutationFn: (it: ShoppingItem) => api(`/api/shopping/${it.id}`, { method: 'PATCH', json: { checked: !it.checked } }),
-    onMutate: async (it) => {
-      await qc.cancelQueries({ queryKey: key })
-      qc.setQueryData<ShoppingItem[]>(key, (old) => old?.map((x) => (x.id === it.id ? { ...x, checked: !x.checked } : x)))
-    },
-    onSettled: () => qc.invalidateQueries({ queryKey: key }),
-  })
-  const remove = useMutation({
-    mutationFn: (id: number) => api(`/api/shopping/${id}`, { method: 'DELETE' }),
-    onMutate: (id) => qc.setQueryData<ShoppingItem[]>(key, (old) => old?.filter((x) => x.id !== id)),
-    onSettled: () => qc.invalidateQueries({ queryKey: key }),
-  })
-  const clear = useMutation({
-    mutationFn: (checkedOnly: boolean) => api(`/api/shopping/clear?checked_only=${checkedOnly}`, { method: 'POST' }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: key }),
-  })
+  // Filtre sur un magasin supprimé entre-temps -> retour à « Tous »
+  const activeFilter: Filter = typeof filter === 'number' && !storeById.has(filter) ? 'all' : filter
+
+  function add(t: string) {
+    const store_id = typeof activeFilter === 'number' ? activeFilter : undefined
+    send({ path: '/api/shopping', method: 'POST', json: store_id ? { text: t, store_id } : { text: t } }, () =>
+      update((old) => [...old, { id: tempId(), text: t, checked: false, source: '', store_id: store_id ?? null }]),
+    )
+  }
+  const toggle = (it: ShoppingItem) =>
+    send({ path: `/api/shopping/${it.id}`, method: 'PATCH', json: { checked: !it.checked } }, () =>
+      update((old) => old.map((x) => (x.id === it.id ? { ...x, checked: !x.checked } : x))),
+    )
+  const remove = (id: number) =>
+    send({ path: `/api/shopping/${id}`, method: 'DELETE' }, () => update((old) => old.filter((x) => x.id !== id)))
+  const setStore = (it: ShoppingItem, store_id: number | null) =>
+    send({ path: `/api/shopping/${it.id}`, method: 'PATCH', json: { store_id } }, () =>
+      update((old) => old.map((x) => (x.id === it.id ? { ...x, store_id } : x))),
+    )
+  const clear = (checkedOnly: boolean) =>
+    send({ path: `/api/shopping/clear?checked_only=${checkedOnly}`, method: 'POST' }, () =>
+      update((old) => (checkedOnly ? old.filter((x) => !x.checked) : [])),
+    )
 
   const all = items.data ?? []
-  const todo = all.filter((i) => !i.checked)
-  const done = all.filter((i) => i.checked)
-  const groups = new Map<string, ShoppingItem[]>()
-  for (const it of todo) {
-    const k = grouped ? it.source || 'Divers' : ''
-    groups.set(k, [...(groups.get(k) ?? []), it])
-  }
+  const matches = (it: ShoppingItem) =>
+    activeFilter === 'all' ||
+    (activeFilter === 'none' ? !it.store_id || !storeById.has(it.store_id) : it.store_id === activeFilter)
+  const visible = all.filter(matches)
+  const todo = visible.filter((i) => !i.checked)
+  const done = visible.filter((i) => i.checked)
+  const countFor = (f: Filter) =>
+    all.filter(
+      (it) =>
+        !it.checked &&
+        (f === 'all' || (f === 'none' ? !it.store_id || !storeById.has(it.store_id) : it.store_id === f)),
+    ).length
 
-  const Row = ({ it }: { it: ShoppingItem }) => (
-    <li className="group flex items-center gap-1">
-      <button
-        onClick={() => toggle.mutate(it)}
-        className="flex min-h-12 flex-1 items-center gap-3 rounded-2xl px-3 py-2 text-left transition hover:bg-surface-2 active:scale-[0.99]"
-      >
-        <span
-          className={clsx(
-            'flex size-6 shrink-0 items-center justify-center rounded-full border-2 transition',
-            it.checked ? 'border-sage bg-sage text-white' : 'border-line group-hover:border-sage/60',
-          )}
+  // Regroupement
+  const effectiveGroup: Group = activeFilter !== 'all' && group === 'store' ? 'recipe' : stores.length ? group : group === 'store' ? 'recipe' : group
+  const groups: { key: string; title: string; store?: Store; items: ShoppingItem[] }[] = []
+  if (effectiveGroup === 'store') {
+    for (const s of stores) {
+      const list = todo.filter((i) => i.store_id === s.id)
+      if (list.length) groups.push({ key: `s${s.id}`, title: s.name, store: s, items: list })
+    }
+    const rest = todo.filter((i) => !i.store_id || !storeById.has(i.store_id))
+    if (rest.length) groups.push({ key: 'none', title: 'Sans magasin', items: rest })
+  } else if (effectiveGroup === 'recipe') {
+    const m = new Map<string, ShoppingItem[]>()
+    for (const it of todo) m.set(it.source || 'Divers', [...(m.get(it.source || 'Divers') ?? []), it])
+    for (const [k, list] of m) groups.push({ key: k, title: k, items: list })
+  } else if (todo.length) groups.push({ key: 'flat', title: '', items: todo })
+
+  const Row = ({ it }: { it: ShoppingItem }) => {
+    const store = it.store_id ? storeById.get(it.store_id) : undefined
+    const pending = it.id < 0
+    return (
+      <li className="group flex items-center gap-1">
+        <button
+          disabled={pending}
+          onClick={() => toggle(it)}
+          className="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-2xl px-3 py-2 text-left transition hover:bg-surface-2 active:scale-[0.99] disabled:active:scale-100"
         >
-          {it.checked && <Check className="size-3.5" strokeWidth={3} />}
-        </span>
-        <span className={clsx('leading-snug', it.checked && 'text-muted line-through')}>{it.text}</span>
-      </button>
-      <button
-        onClick={() => remove.mutate(it.id)}
-        aria-label="Supprimer"
-        className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted opacity-60 transition hover:bg-surface-2 hover:text-ink sm:opacity-0 sm:group-hover:opacity-100"
-      >
-        <X className="size-4" />
-      </button>
-    </li>
-  )
+          <span
+            className={clsx(
+              'flex size-6 shrink-0 items-center justify-center rounded-full border-2 transition',
+              it.checked ? 'border-sage bg-sage text-white' : 'border-line group-hover:border-sage/60',
+            )}
+          >
+            {it.checked && <Check className="size-3.5" strokeWidth={3} />}
+            {pending && <Clock className="size-3 text-muted" />}
+          </span>
+          <span className="min-w-0">
+            <span className={clsx('block leading-snug', it.checked && 'text-muted line-through')}>{it.text}</span>
+            {it.source && effectiveGroup !== 'recipe' && (
+              <span className="block truncate text-xs text-muted">{it.source}</span>
+            )}
+          </span>
+        </button>
+        {!it.checked && (
+          <button
+            disabled={pending}
+            onClick={() => setPicking(it)}
+            className={clsx(
+              'flex h-8 max-w-32 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition disabled:opacity-40',
+              store ? 'bg-surface-2 text-ink/80 hover:bg-line' : 'border border-dashed border-line text-muted hover:border-ink/30 hover:text-ink',
+            )}
+            aria-label="Choisir le magasin"
+          >
+            {store ? <StoreDot color={store.color} /> : <StoreIcon className="size-3.5" />}
+            <span className="truncate">{store ? store.name : 'Magasin'}</span>
+          </button>
+        )}
+        <button
+          disabled={pending}
+          onClick={() => remove(it.id)}
+          aria-label="Supprimer"
+          className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted opacity-60 transition hover:bg-surface-2 hover:text-ink sm:opacity-0 sm:group-hover:opacity-100"
+        >
+          <X className="size-4" />
+        </button>
+      </li>
+    )
+  }
 
   return (
     <div className="mx-auto max-w-2xl">
       <PageHeader
-        subtitle={all.length ? `${todo.length} à acheter · ${done.length} dans le panier` : ' '}
+        subtitle={all.length ? `${countFor('all')} à acheter · ${all.filter((i) => i.checked).length} dans le panier` : ' '}
         title="Courses"
         actions={
           all.length > 0 && (
@@ -86,10 +157,28 @@ export default function Shopping() {
         }
       />
 
+      {stores.length > 0 && (
+        <div className="scrollbar-none -mx-4 mb-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0">
+          <Chip active={activeFilter === 'all'} onClick={() => setFilter('all')}>
+            Tous <span className="opacity-60">{countFor('all')}</span>
+          </Chip>
+          {stores.map((s) => (
+            <Chip key={s.id} active={activeFilter === s.id} onClick={() => setFilter(s.id)}>
+              <StoreDot color={s.color} /> {s.name} <span className="opacity-60">{countFor(s.id)}</span>
+            </Chip>
+          ))}
+          {countFor('none') > 0 && (
+            <Chip active={activeFilter === 'none'} onClick={() => setFilter('none')}>
+              Sans magasin <span className="opacity-60">{countFor('none')}</span>
+            </Chip>
+          )}
+        </div>
+      )}
+
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          if (text.trim()) add.mutate(text.trim())
+          if (text.trim()) add(text.trim())
           setText('')
         }}
         className="mb-6 flex gap-2"
@@ -97,7 +186,11 @@ export default function Shopping() {
         <Input
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="Ajouter un article : lait, pain, café…"
+          placeholder={
+            typeof activeFilter === 'number'
+              ? `Ajouter chez ${storeById.get(activeFilter)?.name}…`
+              : 'Ajouter un article : lait, pain, café…'
+          }
           className="h-12 shadow-soft"
           enterKeyHint="done"
         />
@@ -106,7 +199,7 @@ export default function Shopping() {
         </Button>
       </form>
 
-      {items.isLoading ? (
+      {items.isPending && !items.data ? (
         <PageLoader />
       ) : all.length === 0 ? (
         <EmptyState icon={<ShoppingBasket className="size-6" />} title="Liste vide">
@@ -114,25 +207,53 @@ export default function Shopping() {
         </EmptyState>
       ) : (
         <>
+          {stores.length === 0 && (
+            <Link
+              to="/reglages#magasins"
+              className="mb-4 flex items-center gap-3 rounded-2xl bg-accent-soft/60 px-4 py-3 text-sm text-ink/80 transition hover:bg-accent-soft"
+            >
+              <StoreIcon className="size-4 shrink-0 text-accent" />
+              <span className="flex-1">Classez vos courses par magasin : ajoutez vos magasins dans les réglages.</span>
+            </Link>
+          )}
           {todo.length > 0 && (
             <div className="mb-3 flex justify-end">
-              <button
-                onClick={() => {
-                  localStorage.setItem('mm.groupShopping', grouped ? '0' : '1')
-                  setGrouped(!grouped)
-                }}
-                className="inline-flex items-center gap-1.5 text-sm font-medium text-muted hover:text-ink"
-              >
-                <ListChecks className="size-4" /> {grouped ? 'Liste simple' : 'Grouper par recette'}
-              </button>
+              <div className="inline-flex rounded-full bg-surface-2 p-0.5 text-xs font-medium">
+                {(
+                  [
+                    ['store', 'Par magasin'],
+                    ['recipe', 'Par recette'],
+                    ['flat', 'Liste'],
+                  ] as const
+                )
+                  .filter(([g]) => g !== 'store' || (stores.length > 0 && activeFilter === 'all'))
+                  .map(([g, label]) => (
+                    <button
+                      key={g}
+                      onClick={() => setGroup(g)}
+                      className={clsx(
+                        'h-7 rounded-full px-3 transition',
+                        effectiveGroup === g ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink',
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+              </div>
             </div>
           )}
           <div className="flex flex-col gap-3">
-            {[...groups.entries()].map(([g, list]) => (
-              <section key={g} className="animate-pop rounded-[24px] bg-surface p-2 shadow-soft">
-                {g && <h3 className="px-3 pt-2 pb-1 text-xs font-semibold tracking-[0.08em] text-muted uppercase">{g}</h3>}
+            {groups.map((g) => (
+              <section key={g.key} className="animate-pop rounded-[24px] bg-surface p-2 shadow-soft">
+                {g.title && (
+                  <h3 className="flex items-center gap-2 px-3 pt-2 pb-1 text-xs font-semibold tracking-[0.08em] text-muted uppercase">
+                    {g.store && <StoreDot color={g.store.color} />}
+                    {g.title}
+                    <span className="font-normal tracking-normal normal-case opacity-70">· {g.items.length}</span>
+                  </h3>
+                )}
                 <ul>
-                  {list.map((it) => (
+                  {g.items.map((it) => (
                     <Row key={it.id} it={it} />
                   ))}
                 </ul>
@@ -140,7 +261,7 @@ export default function Shopping() {
             ))}
             {todo.length === 0 && (
               <div className="animate-pop rounded-[24px] bg-sage-soft p-6 text-center font-medium text-sage">
-                Tout est dans le panier&nbsp;! 🎉
+                {activeFilter === 'all' ? 'Tout est dans le panier ! 🎉' : 'Rien à acheter ici 👌'}
               </div>
             )}
           </div>
@@ -149,7 +270,7 @@ export default function Shopping() {
             <section className="mt-8">
               <div className="mb-2 flex items-center justify-between px-1">
                 <h3 className="text-sm font-semibold text-muted">Dans le panier ({done.length})</h3>
-                <button onClick={() => clear.mutate(true)} className="text-sm font-medium text-accent hover:underline">
+                <button onClick={() => clear(true)} className="text-sm font-medium text-accent hover:underline">
                   Retirer les articles cochés
                 </button>
               </div>
@@ -163,6 +284,14 @@ export default function Shopping() {
         </>
       )}
 
+      <StorePicker
+        open={!!picking}
+        onClose={() => setPicking(null)}
+        itemText={picking?.text ?? ''}
+        current={picking?.store_id ?? null}
+        onPick={(id) => picking && setStore(picking, id)}
+      />
+
       <Modal open={confirmAll} onClose={() => setConfirmAll(false)} title="Vider la liste ?">
         <p className="mb-6 text-muted">Tous les articles, cochés ou non, seront supprimés.</p>
         <div className="grid grid-cols-2 gap-2">
@@ -172,7 +301,7 @@ export default function Shopping() {
           <Button
             size="lg"
             onClick={() => {
-              clear.mutate(false)
+              clear(false)
               setConfirmAll(false)
             }}
           >

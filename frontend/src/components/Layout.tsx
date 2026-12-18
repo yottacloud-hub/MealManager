@@ -1,8 +1,12 @@
 import clsx from 'clsx'
-import { BookOpen, CalendarDays, LogOut, Settings, ShoppingBasket } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
+import { BookOpen, CalendarDays, CloudOff, LogOut, RefreshCw, Settings, ShoppingBasket } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useAuth, useAppSettings } from '../lib/auth'
+import { startOfWeek } from '../lib/dates'
+import { useOnline, usePendingCount } from '../lib/offline'
+import { prefetchForOffline } from '../lib/queries'
 
 const NAV = [
   { to: '/', label: 'Semaine', icon: CalendarDays, end: true },
@@ -22,6 +26,48 @@ export function useLogout() {
     await logout()
     nav('/connexion', { replace: true })
   }
+}
+
+/** « Hors ligne · 2 en attente » / « Synchronisation… » */
+export function SyncBadge({ className }: { className?: string }) {
+  const online = useOnline()
+  const pending = usePendingCount()
+  if (online && !pending) return null
+  return (
+    <div
+      role="status"
+      className={clsx(
+        'animate-pop inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium whitespace-nowrap',
+        online ? 'bg-sage-soft text-sage' : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300',
+        className,
+      )}
+    >
+      {online ? <RefreshCw className="size-3.5 animate-spin" /> : <CloudOff className="size-3.5" />}
+      {online ? 'Synchronisation…' : 'Hors ligne'}
+      {!online && pending > 0 && (
+        <span className="opacity-80">
+          · {pending}
+          <span className="hidden sm:inline"> en attente</span>
+        </span>
+      )}
+    </div>
+  )
+}
+
+/** Garde une copie à jour des données sur l'appareil (au plus toutes les 10 min) */
+function useOfflinePrefetch() {
+  const qc = useQueryClient()
+  const online = useOnline()
+  const settings = useAppSettings()
+  useEffect(() => {
+    if (!online || !settings.data) return
+    const last = Number(sessionStorage.getItem('mm.prefetch') || 0)
+    if (Date.now() - last < 10 * 60_000) return
+    sessionStorage.setItem('mm.prefetch', String(Date.now()))
+    prefetchForOffline(qc, startOfWeek(new Date(), settings.data.week_start)).catch(() =>
+      sessionStorage.removeItem('mm.prefetch'),
+    )
+  }, [online, settings.data, qc])
 }
 
 function initial(name?: string) {
@@ -70,6 +116,7 @@ function UserMenu() {
 export default function Layout() {
   const { user } = useAuth()
   const logout = useLogout()
+  useOfflinePrefetch()
   const settings = useAppSettings()
   return (
     <div className="min-h-dvh lg:flex">
@@ -104,7 +151,9 @@ export default function Layout() {
             </NavLink>
           ))}
         </nav>
-        <div className="mt-auto flex items-center gap-3 rounded-2xl py-2 pl-2">
+        <div className="mt-auto">
+        <SyncBadge className="mb-3 ml-2" />
+        <div className="flex items-center gap-3 rounded-2xl py-2 pl-2">
           <div className="flex size-9 items-center justify-center rounded-full bg-sage-soft text-sm font-semibold text-sage">
             {(user?.display_name || user?.username || '?').slice(0, 1).toUpperCase()}
           </div>
@@ -121,15 +170,19 @@ export default function Layout() {
             <LogOut className="size-[18px]" />
           </button>
         </div>
+        </div>
       </aside>
 
       <header className="pt-safe sticky top-0 z-30 border-b border-line/60 bg-bg/85 backdrop-blur-xl lg:hidden">
         <div className="flex h-14 items-center justify-between px-4 sm:px-6">
-          <div className="flex items-center gap-2.5">
-            <Logo className="size-8 rounded-[10px]" />
-            <span className="font-display text-lg font-semibold">MealManager</span>
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Logo className="size-8 shrink-0 rounded-[10px]" />
+            <span className="font-display truncate text-lg font-semibold">MealManager</span>
           </div>
-          <UserMenu />
+          <div className="flex items-center gap-2">
+            <SyncBadge />
+            <UserMenu />
+          </div>
         </div>
       </header>
 

@@ -44,6 +44,13 @@ export interface ShoppingItem {
   text: string
   checked: boolean
   source: string
+  store_id: number | null
+}
+export interface Store {
+  id: number
+  name: string
+  color: string
+  position: number
 }
 export interface ApiToken {
   id: number
@@ -58,6 +65,15 @@ export interface AppSettings {
   household_name: string
 }
 
+import { onlineManager } from '@tanstack/react-query'
+
+/** Serveur injoignable (pas de réseau, délai dépassé, reverse proxy sans réponse) */
+export class NetworkError extends Error {
+  constructor() {
+    super('Pas de connexion au serveur')
+  }
+}
+
 export class ApiError extends Error {
   status: number
   constructor(status: number, message: string) {
@@ -69,16 +85,31 @@ export class ApiError extends Error {
 let onUnauthorized: () => void = () => {}
 export const setUnauthorizedHandler = (fn: () => void) => (onUnauthorized = fn)
 
-export async function api<T = unknown>(path: string, opts: RequestInit & { json?: unknown } = {}): Promise<T> {
-  const { json, ...init } = opts
+export async function api<T = unknown>(
+  path: string,
+  opts: RequestInit & { json?: unknown; timeout?: number } = {},
+): Promise<T> {
+  const { json, timeout = 20_000, ...init } = opts
   const headers = new Headers(init.headers)
   if (json !== undefined) headers.set('Content-Type', 'application/json')
-  const res = await fetch(path, {
-    credentials: 'same-origin',
-    ...init,
-    headers,
-    body: json !== undefined ? JSON.stringify(json) : init.body,
-  })
+  let res: Response
+  try {
+    res = await fetch(path, {
+      credentials: 'same-origin',
+      signal: AbortSignal.timeout(timeout),
+      ...init,
+      headers,
+      body: json !== undefined ? JSON.stringify(json) : init.body,
+    })
+  } catch {
+    onlineManager.setOnline(false)
+    throw new NetworkError()
+  }
+  // 502/503/504 : le reverse proxy ne joint pas l'appli -> traité comme hors ligne
+  if (res.status >= 502 && res.status <= 504) {
+    onlineManager.setOnline(false)
+    throw new NetworkError()
+  }
   if (res.status === 401 && !path.startsWith('/api/auth/login')) onUnauthorized()
   if (!res.ok) {
     let msg = `Erreur ${res.status}`

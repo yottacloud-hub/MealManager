@@ -15,10 +15,12 @@ import {
   Share,
   Smartphone,
   SquarePlus,
+  Store,
   Trash2,
 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { PageHeader, useLogout } from '../components/Layout'
+import { StoresManager } from '../components/stores'
 import { Button, Input, Label, useToast } from '../components/ui'
 import { api, type ApiToken, type AppSettings, type Slot } from '../lib/api'
 import { useAppSettings, useAuth } from '../lib/auth'
@@ -322,6 +324,12 @@ export default function SettingsPage() {
         </section>
 
         <HouseSettings />
+
+        <div id="magasins" className="scroll-mt-20">
+          <Section icon={<Store className="size-5" />} title="Magasins" desc="Pour trier la liste de courses. L’appli retient le magasin de chaque ingrédient.">
+            <StoresManager />
+          </Section>
+        </div>
 
         <Section icon={<Smartphone className="size-5" />} title="Sur l’iPhone" desc="Installez l’application sur l’écran d’accueil, comme une vraie app.">
           <ol className="flex flex-col gap-3 text-sm">

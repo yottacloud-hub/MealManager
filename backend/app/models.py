@@ -57,12 +57,28 @@ class MealPlanEntry(Base):
     recipe: Mapped[Recipe | None] = relationship(lazy="joined")
 
 
+class Store(Base):
+    __tablename__ = "stores"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    color: Mapped[str] = mapped_column(String(16), default="#d9623b")
+    position: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class IngredientStore(Base):
+    """Mémorise le magasin choisi pour un ingrédient (clé normalisée : « lardons fumés »)."""
+    __tablename__ = "ingredient_stores"
+    key: Mapped[str] = mapped_column(String(200), primary_key=True)
+    store_id: Mapped[int] = mapped_column(ForeignKey("stores.id", ondelete="CASCADE"))
+
+
 class ShoppingItem(Base):
     __tablename__ = "shopping_items"
     id: Mapped[int] = mapped_column(primary_key=True)
     text: Mapped[str] = mapped_column(String(500))
     checked: Mapped[bool] = mapped_column(Boolean, default=False)
     source: Mapped[str] = mapped_column(String(300), default="")  # nom de la recette d'origine
+    store_id: Mapped[int | None] = mapped_column(ForeignKey("stores.id", ondelete="SET NULL"), nullable=True)
     position: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
