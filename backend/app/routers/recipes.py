@@ -7,9 +7,10 @@ from sqlalchemy.orm import Session
 
 from .. import importer
 from ..db import get_db
-from ..models import Recipe, User
+from ..models import Recipe, Store, User
 from ..schemas import ImportJsonIn, ImportUrlIn, RecipeIn, RecipeOut, RecipePatch, RecipeSummary
 from ..security import current_user
+from .shopping import remember_store
 
 router = APIRouter(prefix="/api/recipes", tags=["recipes"])
 
@@ -25,7 +26,21 @@ def _get(db: Session, rid: int) -> Recipe:
     return r
 
 
+def _remember_stores(db: Session, ingredients: list[str], stores: list[int | None] | None) -> None:
+    if stores is None:
+        return
+    valid = set(db.scalars(select(Store.id)))
+    for text, sid in zip(ingredients, stores):
+        if not text.strip() or sid is None:  # None : inchangé
+            continue
+        if sid == 0:  # 0 : aucun magasin
+            remember_store(db, text, None)
+        elif sid in valid:
+            remember_store(db, text, sid)
+
+
 def _clean(data: dict) -> dict:
+    data.pop("ingredient_stores", None)
     data["ingredients"] = [x.strip() for x in data.get("ingredients", []) if x.strip()]
     data["instructions"] = [x.strip() for x in data.get("instructions", []) if x.strip()]
     data["tags"] = sorted({t.strip() for t in data.get("tags", []) if t.strip()}, key=str.lower)
@@ -75,6 +90,7 @@ def get_recipe(rid: int, db: Session = Depends(get_db), _: User = Depends(curren
 def create_recipe(body: RecipeIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
     r = Recipe(**_clean(body.model_dump()), created_by=user.id)
     db.add(r)
+    _remember_stores(db, body.ingredients, body.ingredient_stores)
     db.commit()
     return r
 
@@ -87,6 +103,7 @@ def update_recipe(rid: int, body: RecipeIn, db: Session = Depends(get_db), _: Us
         importer.delete_image(r.image)
     for k, v in data.items():
         setattr(r, k, v)
+    _remember_stores(db, body.ingredients, body.ingredient_stores)
     db.commit()
     return r
 

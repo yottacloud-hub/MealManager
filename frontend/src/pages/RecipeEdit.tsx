@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ImagePlus, X } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
+import { IngredientsEditor, lookupStores, newRow, type IngredientRow } from '../components/IngredientsEditor'
 import { Button, IconButton, Input, Label, PageLoader, RecipeImage, Textarea, useToast } from '../components/ui'
 import { api, type Recipe, type RecipeInput } from '../lib/api'
 
@@ -43,7 +44,7 @@ export default function RecipeEdit() {
     enabled: !!id,
   })
   const [f, setF] = useState<RecipeInput>(EMPTY)
-  const [ingredients, setIngredients] = useState('')
+  const [rows, setRows] = useState<IngredientRow[]>(() => [newRow()])
   const [steps, setSteps] = useState('')
   const [tags, setTags] = useState('')
   const [uploading, setUploading] = useState(false)
@@ -51,7 +52,20 @@ export default function RecipeEdit() {
   useEffect(() => {
     if (existing.data) {
       setF(existing.data)
-      setIngredients(existing.data.ingredients.join('\n'))
+      const ings = existing.data.ingredients
+      const loaded = ings.length ? ings.map((t) => newRow(t)) : [newRow()]
+      setRows(loaded)
+      // magasins retenus (hors ligne : laissés « inchangés »)
+      lookupStores(ings).then((st) => {
+        if (st)
+          setRows((cur) =>
+            cur.map((r) =>
+              r.store === null && loaded.some((l) => l.key === r.key)
+                ? { ...r, store: st[loaded.findIndex((l) => l.key === r.key)] }
+                : r,
+            ),
+          )
+      })
       setSteps(existing.data.instructions.join('\n\n'))
       setTags(existing.data.tags.join(', '))
     }
@@ -62,9 +76,11 @@ export default function RecipeEdit() {
 
   const save = useMutation({
     mutationFn: () => {
-      const body: RecipeInput = {
+      const body: RecipeInput & { ingredient_stores: (number | null)[] } = {
         ...f,
-        ingredients: ingredients.split('\n'),
+        ingredients: rows.map((r) => r.text),
+        // 0 = aucun magasin, null = inchangé
+        ingredient_stores: rows.map((r) => r.store),
         instructions: (/\n\s*\n/.test(steps) ? steps.split(/\n\s*\n/) : steps.split('\n')).map((s) =>
           s.replace(/\s*\n\s*/g, ' ').trim(),
         ),
@@ -111,7 +127,9 @@ export default function RecipeEdit() {
         <IconButton type="button" label="Retour" onClick={() => nav(-1)} className="-ml-2">
           <ArrowLeft className="size-5" />
         </IconButton>
-        <h1 className="font-display flex-1 text-3xl font-semibold">{id ? 'Modifier la recette' : 'Nouvelle recette'}</h1>
+        <h1 className="font-display flex-1 text-3xl font-semibold">
+          {id ? 'Modifier la recette' : 'Nouvelle recette'}
+        </h1>
       </div>
 
       <div className="flex flex-col gap-4">
@@ -153,7 +171,12 @@ export default function RecipeEdit() {
             <div className="flex flex-1 flex-col gap-4">
               <label>
                 <Label>Nom</Label>
-                <Input required value={f.name} onChange={(e) => set('name', e.target.value)} placeholder="Blanquette de veau" />
+                <Input
+                  required
+                  value={f.name}
+                  onChange={(e) => set('name', e.target.value)}
+                  placeholder="Blanquette de veau"
+                />
               </label>
               <label>
                 <Label>Description</Label>
@@ -173,11 +196,19 @@ export default function RecipeEdit() {
             </label>
             <label>
               <Label hint="min">Préparation</Label>
-              <Input inputMode="numeric" value={f.prep_time ?? ''} onChange={(e) => set('prep_time', num(e.target.value))} />
+              <Input
+                inputMode="numeric"
+                value={f.prep_time ?? ''}
+                onChange={(e) => set('prep_time', num(e.target.value))}
+              />
             </label>
             <label>
               <Label hint="min">Cuisson</Label>
-              <Input inputMode="numeric" value={f.cook_time ?? ''} onChange={(e) => set('cook_time', num(e.target.value))} />
+              <Input
+                inputMode="numeric"
+                value={f.cook_time ?? ''}
+                onChange={(e) => set('cook_time', num(e.target.value))}
+              />
             </label>
             <label>
               <Label hint="min">Total</Label>
@@ -196,15 +227,7 @@ export default function RecipeEdit() {
         </Card>
 
         <Card title="Ingrédients">
-          <label>
-            <Label hint="un par ligne">Liste</Label>
-            <Textarea
-              value={ingredients}
-              onChange={(e) => setIngredients(e.target.value)}
-              className="min-h-48"
-              placeholder={'800 g d’épaule de veau\n2 carottes\n1 oignon\n20 cl de crème fraîche'}
-            />
-          </label>
+          <IngredientsEditor rows={rows} onChange={setRows} />
         </Card>
 
         <Card title="Préparation">
@@ -219,11 +242,21 @@ export default function RecipeEdit() {
           </label>
           <label>
             <Label>Notes</Label>
-            <Textarea value={f.notes} onChange={(e) => set('notes', e.target.value)} className="min-h-20" placeholder="Astuces, variantes…" />
+            <Textarea
+              value={f.notes}
+              onChange={(e) => set('notes', e.target.value)}
+              className="min-h-20"
+              placeholder="Astuces, variantes…"
+            />
           </label>
           <label>
             <Label>Source</Label>
-            <Input type="url" value={f.source_url} onChange={(e) => set('source_url', e.target.value)} placeholder="https://…" />
+            <Input
+              type="url"
+              value={f.source_url}
+              onChange={(e) => set('source_url', e.target.value)}
+              placeholder="https://…"
+            />
           </label>
         </Card>
       </div>
