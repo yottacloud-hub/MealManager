@@ -126,7 +126,10 @@ export default function RecipeEdit() {
     setUploading(true)
     try {
       const fd = new FormData()
-      fd.append('file', file)
+      // nom neutre : le nom d'origine n'est pas utilisé, et ses caractères (' " = ;)
+      // déclenchent les règles WAF 920120/920121 du reverse proxy
+      const ext = (file.type.split('/')[1] || 'jpg').replace(/[^a-z0-9]/gi, '')
+      fd.append('file', file, `photo.${ext}`)
       const { image } = await api<{ image: string }>('/api/recipes/images', { method: 'POST', body: fd })
       set('image', image)
     } catch (e) {
