@@ -5,7 +5,8 @@ services:
     restart: unless-stopped
     env_file: .env
     ports:
-      - "8000:8000"
+      # Adresse et port d'écoute : réglez BIND_ADDRESS / HTTP_PORT dans le .env
+      - "${BIND_ADDRESS:-0.0.0.0}:${HTTP_PORT:-8000}:8000"
     volumes:
       - ./data:/data
     labels:
