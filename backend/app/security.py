@@ -41,8 +41,26 @@ def verify_password(password: str, stored: str) -> bool:
 # ---------- sessions ----------
 def create_session_token(user: User) -> str:
     now = datetime.now(timezone.utc)
-    payload = {"sub": str(user.id), "iat": now, "exp": now + timedelta(days=settings.session_days)}
+    payload = {"sub": str(user.id), "typ": "session", "iat": now,
+               "exp": now + timedelta(days=settings.session_days)}
     return jwt.encode(payload, _SECRET, algorithm="HS256")
+
+
+def create_mfa_token(user: User) -> str:
+    """Jeton court (5 min) entre le mot de passe et le code : n'ouvre PAS de session."""
+    now = datetime.now(timezone.utc)
+    payload = {"sub": str(user.id), "typ": "mfa", "iat": now, "exp": now + timedelta(minutes=5)}
+    return jwt.encode(payload, _SECRET, algorithm="HS256")
+
+
+def user_from_mfa_token(db: Session, token: str) -> User | None:
+    try:
+        data = jwt.decode(token, _SECRET, algorithms=["HS256"])
+        if data.get("typ") != "mfa":
+            return None
+        return db.get(User, int(data["sub"]))
+    except (jwt.PyJWTError, KeyError, ValueError):
+        return None
 
 
 def set_session_cookie(response, request: Request, token: str) -> None:
@@ -84,16 +102,15 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User:
     if token:
         try:
             data = jwt.decode(token, _SECRET, algorithms=["HS256"])
-            user = db.get(User, int(data["sub"]))
-            if user:
-                return user
+            # seules les sessions complètes (après double authentification) sont acceptées
+            if data.get("typ", "session") == "session":
+                user = db.get(User, int(data["sub"]))
+                if user:
+                    return user
         except (jwt.PyJWTError, KeyError, ValueError):
             pass
-    auth = request.headers.get("authorization", "")
-    if auth.lower().startswith("bearer "):
-        user = user_from_api_token(db, auth[7:].strip())
-        if user:
-            return user
+    # Les jetons d'API ne sont PAS acceptés ici : ils ne servent qu'aux points d'accès
+    # Home Assistant et calendrier (lecture des menus).
     raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Non authentifié")
 
 

@@ -2,7 +2,8 @@ from sqlalchemy.orm import Session
 
 from .models import AppSetting
 
-DEFAULTS = {"slots": ["lunch", "dinner"], "week_start": 0, "household_name": "Chez nous"}
+DEFAULTS = {"slots": ["lunch", "dinner"], "week_start": 0, "household_name": "Chez nous",
+            "home_assistant": True, "calendar": True}
 
 
 def get_all(db: Session) -> dict:

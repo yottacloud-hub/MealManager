@@ -12,6 +12,8 @@ import {
   PlugZap,
   Plus,
   Server,
+  ShieldCheck,
+  ShieldOff,
   Share,
   Smartphone,
   SquarePlus,
@@ -20,17 +22,30 @@ import {
 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { PageHeader, useLogout } from '../components/Layout'
+import { CodeInput, MfaEnroll, RecoveryCodes } from '../components/mfa'
 import { StoresManager } from '../components/stores'
-import { Button, Input, Label, useToast } from '../components/ui'
-import { api, type ApiToken, type AppSettings, type Slot } from '../lib/api'
+import { Button, Input, Label, Modal, Switch, useToast } from '../components/ui'
+import { api, type ApiToken, type AppSettings, type Slot, type User } from '../lib/api'
 import { useAppSettings, useAuth } from '../lib/auth'
 import { SLOT_LONG } from '../lib/dates'
 
-function Section({ icon, title, desc, children }: { icon: ReactNode; title: string; desc?: string; children: ReactNode }) {
+function Section({
+  icon,
+  title,
+  desc,
+  children,
+}: {
+  icon: ReactNode
+  title: string
+  desc?: string
+  children: ReactNode
+}) {
   return (
     <section className="animate-pop rounded-[28px] bg-surface p-5 shadow-soft sm:p-7">
       <div className="mb-5 flex items-start gap-4">
-        <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-surface-2 text-ink/80">{icon}</div>
+        <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-surface-2 text-ink/80">
+          {icon}
+        </div>
         <div>
           <h2 className="font-display text-xl font-semibold">{title}</h2>
           {desc && <p className="text-sm text-muted">{desc}</p>}
@@ -66,6 +81,139 @@ function CopyBlock({ value, label }: { value: string; label?: string }) {
   )
 }
 
+function Security() {
+  const { user } = useAuth()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const status = useQuery({
+    queryKey: ['mfa-status'],
+    queryFn: () => api<{ enabled: boolean; recovery_left: number; required: boolean }>('/api/auth/mfa/status'),
+  })
+  // enroll = activation, codes = affichage des codes, disable / regen = confirmation par un code
+  const [modal, setModal] = useState<null | 'enroll' | 'codes' | 'disable' | 'regen'>(null)
+  const [codes, setCodes] = useState<string[]>([])
+  const [code, setCode] = useState('')
+  const [error, setError] = useState('')
+  const close = () => {
+    setModal(null)
+    setCode('')
+    setError('')
+  }
+  const refresh = (enabled: boolean) => {
+    qc.setQueryData(['me'], (u: User | null | undefined) => (u ? { ...u, mfa_enabled: enabled } : u))
+    qc.invalidateQueries({ queryKey: ['mfa-status'] })
+  }
+  const confirm = useMutation({
+    mutationFn: () =>
+      modal === 'disable'
+        ? api('/api/auth/mfa/disable', { method: 'POST', json: { code } })
+        : api<{ recovery_codes: string[] }>('/api/auth/mfa/recovery-codes', {
+            method: 'POST',
+            json: { code },
+          }),
+    onSuccess: (r) => {
+      if (modal === 'disable') {
+        refresh(false)
+        close()
+        toast('Double authentification désactivée')
+      } else {
+        setCodes((r as { recovery_codes: string[] }).recovery_codes)
+        refresh(true)
+        setCode('')
+        setModal('codes')
+      }
+    },
+    onError: (e) => {
+      setError((e as Error).message)
+      setCode('')
+    },
+  })
+  const s = status.data
+  const enabled = s?.enabled ?? user?.mfa_enabled
+
+  return (
+    <Section
+      icon={<ShieldCheck className="size-5" />}
+      title="Sécurité"
+      desc="Double authentification : un code à 6 chiffres de votre téléphone en plus du mot de passe."
+    >
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-surface-2/70 px-4 py-3">
+        <span className={clsx('size-2.5 rounded-full', enabled ? 'bg-sage' : 'bg-muted')} />
+        <div className="min-w-0 flex-1 text-sm">
+          <div className="font-medium">Double authentification {enabled ? 'activée' : 'désactivée'}</div>
+          <div className="text-xs text-muted">
+            {enabled
+              ? `${s?.recovery_left ?? '…'} code${(s?.recovery_left ?? 0) > 1 ? 's' : ''} de secours restant${(s?.recovery_left ?? 0) > 1 ? 's' : ''}`
+              : s?.required
+                ? 'Obligatoire sur ce serveur'
+                : 'Recommandée si l’appli est accessible depuis Internet'}
+          </div>
+        </div>
+        {enabled ? (
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setModal('regen')}>
+              Nouveaux codes de secours
+            </Button>
+            {!s?.required && (
+              <Button size="sm" variant="danger" onClick={() => setModal('disable')}>
+                <ShieldOff className="size-4" /> Désactiver
+              </Button>
+            )}
+          </div>
+        ) : (
+          <Button size="sm" onClick={() => setModal('enroll')}>
+            <ShieldCheck className="size-4" /> Activer
+          </Button>
+        )}
+      </div>
+
+      <Modal open={modal === 'enroll'} onClose={close} title="Activer la double authentification">
+        <MfaEnroll
+          onDone={(c) => {
+            setCodes(c)
+            refresh(true)
+            setModal('codes')
+          }}
+        />
+      </Modal>
+      <Modal open={modal === 'codes'} onClose={close} title="Codes de secours">
+        <RecoveryCodes codes={codes} onClose={close} />
+      </Modal>
+      <Modal
+        open={modal === 'disable' || modal === 'regen'}
+        onClose={close}
+        title={modal === 'disable' ? 'Désactiver la double authentification' : 'Nouveaux codes de secours'}
+      >
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            setError('')
+            confirm.mutate()
+          }}
+        >
+          <p className="text-sm text-muted">
+            {modal === 'disable'
+              ? 'Confirmez avec un code de votre application (ou un code de secours).'
+              : 'Les anciens codes de secours ne fonctionneront plus. Confirmez avec un code de votre application.'}
+          </p>
+          <CodeInput value={code} onChange={setCode} />
+          {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+          <Button
+            type="submit"
+            size="lg"
+            variant={modal === 'disable' ? 'danger' : 'primary'}
+            loading={confirm.isPending}
+            disabled={code.length !== 6}
+          >
+            Confirmer
+          </Button>
+        </form>
+      </Modal>
+    </Section>
+  )
+}
+
 function HouseSettings() {
   const { user } = useAuth()
   const settings = useAppSettings()
@@ -84,10 +232,16 @@ function HouseSettings() {
   const s = settings.data
   const disabled = !user?.is_admin
   const toggleSlot = (slot: Slot) =>
-    save.mutate({ slots: s.slots.includes(slot) ? s.slots.filter((x) => x !== slot) : [...s.slots, slot] })
+    save.mutate({
+      slots: s.slots.includes(slot) ? s.slots.filter((x) => x !== slot) : [...s.slots, slot],
+    })
 
   return (
-    <Section icon={<Home className="size-5" />} title="La maison" desc={disabled ? 'Modifiable par un administrateur.' : undefined}>
+    <Section
+      icon={<Home className="size-5" />}
+      title="La maison"
+      desc={disabled ? 'Modifiable par un administrateur.' : undefined}
+    >
       <div className="flex flex-col gap-5">
         <form
           onSubmit={(e) => {
@@ -146,9 +300,19 @@ function HouseSettings() {
 }
 
 function Integrations() {
+  const { user } = useAuth()
+  const settings = useAppSettings()
   const qc = useQueryClient()
   const toast = useToast()
-  const tokens = useQuery({ queryKey: ['tokens'], queryFn: () => api<ApiToken[]>('/api/tokens') })
+  const save = useMutation({
+    mutationFn: (v: Partial<AppSettings>) => api<AppSettings>('/api/settings', { method: 'PUT', json: v }),
+    onSuccess: (d) => qc.setQueryData(['settings'], d),
+    onError: (e) => toast((e as Error).message, 'error'),
+  })
+  const tokens = useQuery({
+    queryKey: ['tokens'],
+    queryFn: () => api<ApiToken[]>('/api/tokens'),
+  })
   const [fresh, setFresh] = useState<string | null>(null)
   const [name, setName] = useState('Home Assistant')
   const create = useMutation({
@@ -182,6 +346,24 @@ rest:
           - today
           - tomorrow
           - week`
+  const ha = settings.data?.home_assistant ?? true
+  const ics = settings.data?.calendar ?? true
+  const isAdmin = !!user?.is_admin
+  if (!isAdmin && !ha && !ics) return null
+  const toggles = [
+    {
+      key: 'home_assistant' as const,
+      label: 'Home Assistant',
+      desc: 'Capteur « Repas du jour » pour votre tableau de bord',
+      on: ha,
+    },
+    {
+      key: 'calendar' as const,
+      label: 'Calendrier',
+      desc: 'Abonnement iPhone, Google ou Home Assistant',
+      on: ics,
+    },
+  ]
 
   return (
     <Section
@@ -190,53 +372,86 @@ rest:
       desc="Affichez le menu sur votre tableau de bord ou dans le Calendrier de l’iPhone."
     >
       <div className="flex flex-col gap-5">
-        <div>
-          <Label>Jetons d’accès</Label>
-          {tokens.data?.length ? (
-            <ul className="mb-3 flex flex-col gap-1.5">
-              {tokens.data.map((t) => (
-                <li key={t.id} className="flex items-center gap-3 rounded-2xl bg-surface-2/70 px-4 py-2.5">
-                  <KeyRound className="size-4 text-muted" />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-medium">{t.name}</div>
-                    <div className="text-xs text-muted">
-                      {t.prefix}… ·{' '}
-                      {t.last_used ? `utilisé le ${new Date(t.last_used).toLocaleDateString('fr-FR')}` : 'jamais utilisé'}
-                    </div>
-                  </div>
-                  <button onClick={() => del.mutate(t.id)} className="rounded-full p-2 text-muted hover:bg-surface hover:text-red-600" aria-label="Révoquer">
-                    <Trash2 className="size-4" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          <form
-            className="flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault()
-              create.mutate()
-            }}
-          >
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nom du jeton" required />
-            <Button type="submit" variant="secondary" loading={create.isPending}>
-              <Plus className="size-4" /> Créer
-            </Button>
-          </form>
-          {fresh && (
-            <div className="animate-pop mt-3 rounded-2xl border border-accent/30 bg-accent-soft p-4">
-              <div className="mb-2 text-sm font-medium text-accent">
-                Copiez ce jeton maintenant : il ne sera plus affiché.
+        <ul className="flex flex-col divide-y divide-line rounded-2xl border border-line">
+          {toggles.map((t) => (
+            <li key={t.key} className="flex items-center gap-3 px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-medium">{t.label}</div>
+                <div className="text-xs text-muted">
+                  {isAdmin ? t.desc : t.on ? 'Activé' : 'Désactivé par un administrateur'}
+                </div>
               </div>
-              <CopyBlock value={fresh} />
-            </div>
-          )}
-        </div>
-        <CopyBlock label="Capteur Home Assistant" value={haYaml} />
-        <CopyBlock label="Abonnement calendrier (iPhone, Google, Home Assistant)" value={`${origin}/api/integrations/calendar.ics?token=${tok}`} />
-        <p className="text-xs text-muted">
-          Sur iPhone : Réglages › Calendrier › Comptes › Ajouter un compte › Autre › S’abonner à un calendrier.
-        </p>
+              <Switch
+                label={t.label}
+                checked={t.on}
+                disabled={!isAdmin || save.isPending}
+                onChange={(v) => save.mutate({ [t.key]: v })}
+              />
+            </li>
+          ))}
+        </ul>
+        {(ha || ics) && (
+          <div>
+            <Label>Jetons d’accès</Label>
+            {tokens.data?.length ? (
+              <ul className="mb-3 flex flex-col gap-1.5">
+                {tokens.data.map((t) => (
+                  <li key={t.id} className="flex items-center gap-3 rounded-2xl bg-surface-2/70 px-4 py-2.5">
+                    <KeyRound className="size-4 text-muted" />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-medium">{t.name}</div>
+                      <div className="text-xs text-muted">
+                        {t.prefix}… ·{' '}
+                        {t.last_used
+                          ? `utilisé le ${new Date(t.last_used).toLocaleDateString('fr-FR')}`
+                          : 'jamais utilisé'}
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => del.mutate(t.id)}
+                      className="rounded-full p-2 text-muted hover:bg-surface hover:text-red-600"
+                      aria-label="Révoquer"
+                    >
+                      <Trash2 className="size-4" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <form
+              className="flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault()
+                create.mutate()
+              }}
+            >
+              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nom du jeton" required />
+              <Button type="submit" variant="secondary" loading={create.isPending}>
+                <Plus className="size-4" /> Créer
+              </Button>
+            </form>
+            {fresh && (
+              <div className="animate-pop mt-3 rounded-2xl border border-accent/30 bg-accent-soft p-4">
+                <div className="mb-2 text-sm font-medium text-accent">
+                  Copiez ce jeton maintenant : il ne sera plus affiché.
+                </div>
+                <CopyBlock value={fresh} />
+              </div>
+            )}
+          </div>
+        )}
+        {ha && <CopyBlock label="Capteur Home Assistant" value={haYaml} />}
+        {ics && (
+          <>
+            <CopyBlock
+              label="Abonnement calendrier (iPhone, Google, Home Assistant)"
+              value={`${origin}/api/integrations/calendar.ics?token=${tok}`}
+            />
+            <p className="text-xs text-muted">
+              Sur iPhone : Réglages › Calendrier › Comptes › Ajouter un compte › Autre › S’abonner à un calendrier.
+            </p>
+          </>
+        )}
       </div>
     </Section>
   )
@@ -244,6 +459,18 @@ rest:
 
 function Admin() {
   const toast = useToast()
+  const qc = useQueryClient()
+  const reset = useMutation({
+    mutationFn: (username: string) =>
+      api(`/api/admin/users/${encodeURIComponent(username)}/mfa-reset`, {
+        method: 'POST',
+      }),
+    onSuccess: (_, username) => {
+      qc.invalidateQueries({ queryKey: ['admin-info'] })
+      toast(`Double authentification de ${username} réinitialisée`)
+    },
+    onError: (e) => toast((e as Error).message, 'error'),
+  })
   const info = useQuery({
     queryKey: ['admin-info'],
     queryFn: () =>
@@ -251,11 +478,22 @@ function Admin() {
         version: string
         ldap_enabled: boolean
         ldap_url: string
-        users: { username: string; display_name: string; is_admin: boolean; source: string; last_login: string | null }[]
+        mfa_required: boolean
+        users: {
+          username: string
+          display_name: string
+          is_admin: boolean
+          source: string
+          last_login: string | null
+          mfa_enabled: boolean
+        }[]
       }>('/api/admin/info'),
   })
   const test = useMutation({
-    mutationFn: () => api<{ ok: boolean; message: string }>('/api/admin/ldap-test', { method: 'POST' }),
+    mutationFn: () =>
+      api<{ ok: boolean; message: string }>('/api/admin/ldap-test', {
+        method: 'POST',
+      }),
     onSuccess: (r) => toast(r.message, r.ok ? 'ok' : 'error'),
   })
   if (!info.data) return null
@@ -266,7 +504,9 @@ function Admin() {
           <span className={clsx('size-2.5 rounded-full', info.data.ldap_enabled ? 'bg-sage' : 'bg-muted')} />
           <div className="min-w-0 flex-1 text-sm">
             <div className="font-medium">Active Directory {info.data.ldap_enabled ? 'activé' : 'désactivé'}</div>
-            <div className="truncate text-xs text-muted">{info.data.ldap_url || 'Configurez LDAP_* dans le fichier .env'}</div>
+            <div className="truncate text-xs text-muted">
+              {info.data.ldap_url || 'Configurez LDAP_* dans le fichier .env'}
+            </div>
           </div>
           {info.data.ldap_enabled && (
             <Button size="sm" variant="secondary" onClick={() => test.mutate()} loading={test.isPending}>
@@ -286,7 +526,34 @@ function Admin() {
                     {u.last_login && ` · vu le ${new Date(u.last_login).toLocaleDateString('fr-FR')}`}
                   </div>
                 </div>
-                {u.is_admin && <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent">admin</span>}
+                {u.mfa_enabled && (
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full bg-sage-soft px-2 py-0.5 text-xs font-medium text-sage"
+                    title="Double authentification activée"
+                  >
+                    <ShieldCheck className="size-3.5" /> 2FA
+                  </span>
+                )}
+                {u.is_admin && (
+                  <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent">admin</span>
+                )}
+                {u.mfa_enabled && (
+                  <button
+                    onClick={() => {
+                      if (
+                        confirm(
+                          `Réinitialiser la double authentification de ${u.display_name || u.username} ? Il devra la réactiver (téléphone perdu, par exemple).`,
+                        )
+                      )
+                        reset.mutate(u.username)
+                    }}
+                    className="rounded-full p-1.5 text-muted hover:bg-surface-2 hover:text-red-600"
+                    aria-label="Réinitialiser la double authentification"
+                    title="Réinitialiser la double authentification"
+                  >
+                    <ShieldOff className="size-4" />
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -323,26 +590,42 @@ export default function SettingsPage() {
           </Button>
         </section>
 
+        <Security />
+
         <HouseSettings />
 
         <div id="magasins" className="scroll-mt-20">
-          <Section icon={<Store className="size-5" />} title="Magasins" desc="Pour trier la liste de courses. L’appli retient le magasin de chaque ingrédient.">
+          <Section
+            icon={<Store className="size-5" />}
+            title="Magasins"
+            desc="Pour trier la liste de courses. L’appli retient le magasin de chaque ingrédient."
+          >
             <StoresManager />
           </Section>
         </div>
 
-        <Section icon={<Smartphone className="size-5" />} title="Sur l’iPhone" desc="Installez l’application sur l’écran d’accueil, comme une vraie app.">
+        <Section
+          icon={<Smartphone className="size-5" />}
+          title="Sur l’iPhone"
+          desc="Installez l’application sur l’écran d’accueil, comme une vraie app."
+        >
           <ol className="flex flex-col gap-3 text-sm">
             <li className="flex items-center gap-3">
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-2 font-semibold">1</span>
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-2 font-semibold">
+                1
+              </span>
               Ouvrez cette page dans <b>Safari</b>
             </li>
             <li className="flex items-center gap-3">
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-2 font-semibold">2</span>
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-2 font-semibold">
+                2
+              </span>
               Touchez <Share className="inline size-4 text-accent" /> <b>Partager</b>
             </li>
             <li className="flex items-center gap-3">
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-2 font-semibold">3</span>
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-2 font-semibold">
+                3
+              </span>
               Choisissez <SquarePlus className="inline size-4 text-accent" /> <b>Sur l’écran d’accueil</b>
             </li>
           </ol>
@@ -350,7 +633,11 @@ export default function SettingsPage() {
 
         <Integrations />
 
-        <Section icon={<CalendarDays className="size-5" />} title="Exporter mes recettes" desc="Toutes vos recettes au format JSON, réimportable à tout moment.">
+        <Section
+          icon={<CalendarDays className="size-5" />}
+          title="Exporter mes recettes"
+          desc="Toutes vos recettes au format JSON, réimportable à tout moment."
+        >
           <a href="/api/recipes/export" download="recettes.json">
             <Button variant="secondary">
               <Download className="size-4" /> Exporter (JSON)

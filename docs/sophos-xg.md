@@ -36,4 +36,4 @@ Le Sophos envoie `X-Forwarded-For` et `X-Forwarded-Proto` : MealManager les util
 
 ## Accès uniquement depuis la maison ?
 
-Ajoutez dans la règle une **source** limitée à vos réseaux, ou laissez ouvert : l'application est protégée par l'authentification AD et limite les tentatives de connexion. Pour Home Assistant et le calendrier, les jetons d'API ne donnent accès qu'en lecture aux menus.
+Ajoutez dans la règle une **source** limitée à vos réseaux, ou laissez ouvert : l'application est protégée par l'authentification AD et limite les tentatives de connexion. Pour Home Assistant et le calendrier, les jetons d'API ne donnent accès qu'en lecture aux menus. Si l'appli est publiée sur Internet, activez la **double authentification** (`MFA_REQUIRED=true`, voir le README).

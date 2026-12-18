@@ -21,6 +21,12 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(256), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_login: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Double authentification (TOTP)
+    mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    mfa_secret: Mapped[str] = mapped_column(String(64), default="")
+    mfa_pending_secret: Mapped[str] = mapped_column(String(64), default="")
+    mfa_recovery: Mapped[list] = mapped_column(JSON, default=list)  # empreintes des codes de secours
+    mfa_last_step: Mapped[int] = mapped_column(Integer, default=0)  # anti-rejeu
 
 
 class Recipe(Base):

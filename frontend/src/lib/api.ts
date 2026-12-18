@@ -7,6 +7,7 @@ export interface User {
   email: string
   is_admin: boolean
   source: string
+  mfa_enabled: boolean
 }
 export interface RecipeSummary {
   id: number
@@ -63,6 +64,8 @@ export interface AppSettings {
   slots: Slot[]
   week_start: number
   household_name: string
+  home_assistant: boolean
+  calendar: boolean
 }
 
 import { onlineManager } from '@tanstack/react-query'
