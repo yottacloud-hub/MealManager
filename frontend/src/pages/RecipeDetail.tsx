@@ -23,6 +23,7 @@ import { recipeQuery, shoppingQuery } from '../lib/queries'
 import { useAppSettings } from '../lib/auth'
 import { SLOT_LONG, addDays, dayShort, iso, minutes, parseIso } from '../lib/dates'
 import { FavoriteButton, useRecipePatch } from './Recipes'
+import { ChoiceOptions } from '../components/ChoicePicker'
 
 function PlanModal({ recipe, open, onClose }: { recipe: Recipe; open: boolean; onClose: () => void }) {
   const settings = useAppSettings()
@@ -32,19 +33,24 @@ function PlanModal({ recipe, open, onClose }: { recipe: Recipe; open: boolean; o
   const qc = useQueryClient()
   const toast = useToast()
   const send = useSend()
+  const groups = recipe.choices ?? []
+  const [picks, setPicks] = useState<(number | undefined)[]>([])
+  const complete = groups.every((_, i) => picks[i] !== undefined)
   function addToPlan() {
-    send({ path: '/api/plan', method: 'POST', json: { day, slot, recipe_id: recipe.id } }, () => {
+    const choices = groups.map((_, i) => picks[i] ?? 0)
+    send({ path: '/api/plan', method: 'POST', json: { day, slot, recipe_id: recipe.id, choices } }, () => {
       // ajout immédiat dans la semaine concernée (si elle est en cache)
       for (const [key] of qc.getQueriesData<PlanEntry[]>({ queryKey: ['plan'] })) {
         const start = String(key[1])
         if (day >= start && day <= iso(addDays(parseIso(start), 6)))
           patchCache<PlanEntry[]>(qc, key, (old) => [
             ...old,
-            { id: tempId(), day, slot, recipe_id: recipe.id, title: '', note: '', recipe },
+            { id: tempId(), day, slot, recipe_id: recipe.id, title: '', note: '', choices, recipe },
           ])
       }
     })
     toast('Ajouté au menu')
+    setPicks([])
     onClose()
   }
   const days = Array.from({ length: 14 }, (_, i) => addDays(new Date(), i))
@@ -81,7 +87,17 @@ function PlanModal({ recipe, open, onClose }: { recipe: Recipe; open: boolean; o
           </button>
         ))}
       </div>
-      <Button size="lg" className="w-full" onClick={addToPlan}>
+      {groups.map((g, gi) => (
+        <div key={gi} className="mb-6">
+          <div className="mb-2 text-sm font-medium">{g.label || 'Au choix'} ?</div>
+          <ChoiceOptions
+            group={g}
+            value={picks[gi]}
+            onChange={(i) => setPicks((p) => groups.map((_, k) => (k === gi ? i : p[k])))}
+          />
+        </div>
+      ))}
+      <Button size="lg" className="w-full" onClick={addToPlan} disabled={!complete}>
         <CalendarPlus className="size-4" /> Ajouter
       </Button>
     </Modal>
@@ -93,7 +109,12 @@ function Stars({ recipe }: { recipe: Recipe }) {
   return (
     <div className="flex" aria-label="Note">
       {[1, 2, 3, 4, 5].map((n) => (
-        <button key={n} onClick={() => patch(recipe.id, { rating: recipe.rating === n ? 0 : n })} className="p-0.5" aria-label={`${n} étoiles`}>
+        <button
+          key={n}
+          onClick={() => patch(recipe.id, { rating: recipe.rating === n ? 0 : n })}
+          className="p-0.5"
+          aria-label={`${n} étoiles`}
+        >
           <Star
             className={clsx('size-5 transition', n <= recipe.rating ? 'fill-amber-400 text-amber-400' : 'text-line')}
           />
@@ -120,7 +141,10 @@ export default function RecipeDetail() {
   useEffect(() => {
     if (!cookMode || !('wakeLock' in navigator)) return
     let lock: WakeLockSentinel | null = null
-    navigator.wakeLock.request('screen').then((l) => (lock = l)).catch(() => {})
+    navigator.wakeLock
+      .request('screen')
+      .then((l) => (lock = l))
+      .catch(() => {})
     return () => {
       lock?.release()
     }
@@ -254,12 +278,7 @@ export default function RecipeDetail() {
           <div className="lg:sticky lg:top-8">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="font-display text-2xl font-semibold">Ingrédients</h2>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => toShopping(selection)}
-                title="Ajouter aux courses"
-              >
+              <Button variant="ghost" size="sm" onClick={() => toShopping(selection)} title="Ajouter aux courses">
                 <ShoppingBasket className="size-4" /> {checked.size ? `(${checked.size})` : 'Tout'}
               </Button>
             </div>
@@ -286,6 +305,28 @@ export default function RecipeDetail() {
                 </li>
               ))}
             </ul>
+            {recipe.choices?.map((g, gi) => (
+              <div key={gi} className="mt-4 rounded-[24px] bg-surface p-4 shadow-soft">
+                <div className="mb-2 text-sm font-semibold text-accent">{g.label || 'Au choix'} · au choix</div>
+                <div className="flex flex-col gap-3">
+                  {g.options.map((o, oi) => (
+                    <div key={oi}>
+                      <div className={clsx('font-medium', cookMode && 'text-lg')}>
+                        {oi > 0 && <span className="mr-1.5 text-sm font-normal text-muted">ou</span>}
+                        {o.name}
+                      </div>
+                      {o.ingredients.length > 0 && (
+                        <ul className={clsx('mt-0.5 text-sm text-muted', cookMode && 'text-base')}>
+                          {o.ingredients.map((x, xi) => (
+                            <li key={xi}>• {x}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
           </div>
         </section>
 

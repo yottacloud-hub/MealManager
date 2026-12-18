@@ -50,6 +50,9 @@ MIGRATIONS: list[str] = [
     "ALTER TABLE users ADD COLUMN mfa_pending_secret VARCHAR(64) NOT NULL DEFAULT '';"
     "ALTER TABLE users ADD COLUMN mfa_recovery JSON NOT NULL DEFAULT '[]';"
     "ALTER TABLE users ADD COLUMN mfa_last_step INTEGER NOT NULL DEFAULT 0",
+    # 4 : ingrédients au choix (frites ou légumes…)
+    "ALTER TABLE recipes ADD COLUMN choices JSON NOT NULL DEFAULT '[]';"
+    "ALTER TABLE meal_plan ADD COLUMN choices JSON NOT NULL DEFAULT '[]'",
 ]
 
 

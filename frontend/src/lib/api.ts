@@ -9,6 +9,15 @@ export interface User {
   source: string
   mfa_enabled: boolean
 }
+/** Ingrédients au choix : « Accompagnement » = Frites ou Légumes */
+export interface ChoiceOption {
+  name: string
+  ingredients: string[]
+}
+export interface ChoiceGroup {
+  label: string
+  options: ChoiceOption[]
+}
 export interface RecipeSummary {
   id: number
   name: string
@@ -20,6 +29,7 @@ export interface RecipeSummary {
   cook_time: number | null
   rating: number
   favorite: boolean
+  choices?: ChoiceGroup[]
 }
 export interface Recipe extends RecipeSummary {
   source_url: string
@@ -38,6 +48,7 @@ export interface PlanEntry {
   recipe_id: number | null
   title: string
   note: string
+  choices?: number[]
   recipe: RecipeSummary | null
 }
 export interface ShoppingItem {

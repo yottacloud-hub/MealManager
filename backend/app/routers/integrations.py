@@ -19,7 +19,7 @@ from ..models import ApiToken, MealPlanEntry, User
 from ..schemas import SLOTS, AppSettingsIn, AppSettingsOut, TokenIn, TokenOut
 from ..security import admin_user, current_user, new_api_token, user_from_api_token
 from ..version import BUILT_AT, COMMIT, VERSION
-from .planner import entries_between
+from .planner import entries_between, meal_label
 
 router = APIRouter(prefix="/api", tags=["intégrations"])
 SLOT_LABELS = {"breakfast": "Petit-déjeuner", "lunch": "Déjeuner", "snack": "Goûter", "dinner": "Dîner"}
@@ -47,7 +47,7 @@ def _require(db: Session, feature: str) -> None:
 
 
 def _label(e: MealPlanEntry) -> str:
-    return e.recipe.name if e.recipe else e.title
+    return meal_label(e)
 
 
 # ---------------- Home Assistant ----------------

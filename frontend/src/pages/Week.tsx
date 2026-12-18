@@ -17,9 +17,10 @@ import {
 import { useState, type DragEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { PageHeader } from '../components/Layout'
+import { ChoiceOptions, ChoicePicker, entryChoices } from '../components/ChoicePicker'
 import RecipePicker from '../components/RecipePicker'
 import { Button, IconButton, Modal, PageLoader, RecipeImage, useToast } from '../components/ui'
-import { api, type PlanEntry, type Slot } from '../lib/api'
+import { api, type PlanEntry, type RecipeSummary, type Slot } from '../lib/api'
 import { useAppSettings } from '../lib/auth'
 import {
   SLOT_LABEL,
@@ -57,28 +58,38 @@ export default function Week() {
   const [target, setTarget] = useState<Target | null>(null)
   const [sheet, setSheet] = useState<PlanEntry | null>(null)
   const [dragOver, setDragOver] = useState<string | null>(null)
+  // recette « au choix » en attente : on demande l'option avant de l'ajouter
+  const [choosing, setChoosing] = useState<{ target: Target; recipe: RecipeSummary } | null>(null)
 
   // Modifications du menu : affichées tout de suite, envoyées via la file (hors ligne compris)
   const update = (fn: (old: PlanEntry[]) => PlanEntry[]) => patchCache<PlanEntry[]>(qc, key, fn)
   function add(v: { recipe_id?: number; title?: string }) {
     if (!target) return
     const recipe = v.recipe_id ? cachedRecipe(qc, v.recipe_id) : null
-    if (target.replace) {
-      const id = target.replace.id
-      send({ path: `/api/plan/${id}`, method: 'PATCH', json: { recipe_id: v.recipe_id ?? null, title: v.title ?? '' } }, () =>
-        update((old) =>
-          old.map((e) => (e.id === id ? { ...e, recipe_id: v.recipe_id ?? null, title: v.title ?? '', recipe } : e)),
-        ),
+    if (recipe?.choices?.length) setChoosing({ target, recipe })
+    else commit(target, v, [])
+  }
+  function commit(t: Target, v: { recipe_id?: number; title?: string }, choices: number[]) {
+    const recipe = v.recipe_id ? cachedRecipe(qc, v.recipe_id) : null
+    const fields = { recipe_id: v.recipe_id ?? null, title: v.title ?? '', choices }
+    if (t.replace) {
+      const id = t.replace.id
+      send({ path: `/api/plan/${id}`, method: 'PATCH', json: fields }, () =>
+        update((old) => old.map((e) => (e.id === id ? { ...e, ...fields, recipe } : e))),
       )
     } else {
-      const { day, slot } = target
-      send({ path: '/api/plan', method: 'POST', json: { day, slot, ...v } }, () =>
-        update((old) => [
-          ...old,
-          { id: tempId(), day, slot, recipe_id: v.recipe_id ?? null, title: v.title ?? '', note: '', recipe },
-        ]),
+      const { day, slot } = t
+      send({ path: '/api/plan', method: 'POST', json: { day, slot, ...fields } }, () =>
+        update((old) => [...old, { id: tempId(), day, slot, note: '', recipe, ...fields }]),
       )
     }
+  }
+  const setChoice = (e: PlanEntry, group: number, option: number) => {
+    const choices = (e.recipe?.choices ?? []).map((_, i) => (i === group ? option : (e.choices?.[i] ?? 0)))
+    send({ path: `/api/plan/${e.id}`, method: 'PATCH', json: { choices } }, () =>
+      update((old) => old.map((x) => (x.id === e.id ? { ...x, choices } : x))),
+    )
+    setSheet((s) => (s && s.id === e.id ? { ...s, choices } : s))
   }
   const remove = (id: number) =>
     send({ path: `/api/plan/${id}`, method: 'DELETE' }, () => update((old) => old.filter((e) => e.id !== id)))
@@ -205,9 +216,7 @@ export default function Week() {
                   </div>
                   <div className="leading-tight">
                     <div className="font-medium capitalize">{dayName(d)}</div>
-                    <div className="text-xs text-muted">
-                      {isToday ? 'Aujourd’hui' : monthShort(d)}
-                    </div>
+                    <div className="text-xs text-muted">{isToday ? 'Aujourd’hui' : monthShort(d)}</div>
                   </div>
                 </div>
                 <div
@@ -277,9 +286,12 @@ export default function Week() {
                                 </div>
                               )}
                               <div className="min-w-0 flex-1">
-                                <div className="line-clamp-2 leading-snug font-medium">
-                                  {e.recipe?.name ?? e.title}
-                                </div>
+                                <div className="line-clamp-2 leading-snug font-medium">{e.recipe?.name ?? e.title}</div>
+                                {entryChoices(e).length > 0 && (
+                                  <div className="truncate text-xs font-medium text-accent">
+                                    avec {entryChoices(e).join(', ').toLowerCase()}
+                                  </div>
+                                )}
                                 {e.recipe?.total_time ? (
                                   <div className="mt-0.5 inline-flex items-center gap-1 text-xs text-muted">
                                     <Timer className="size-3.5" /> {minutes(e.recipe.total_time)}
@@ -302,21 +314,43 @@ export default function Week() {
       <RecipePicker
         open={!!target}
         onClose={() => setTarget(null)}
-        title={
-          target
-            ? `${SLOT_LONG[target.slot]} · ${longDate(parseIso(target.day))}`
-            : ''
-        }
+        title={target ? `${SLOT_LONG[target.slot]} · ${longDate(parseIso(target.day))}` : ''}
         onPick={add}
       />
 
-      <Modal open={!!sheet} onClose={() => setSheet(null)} title={sheet ? SLOT_LONG[sheet.slot] + ' · ' + longDate(parseIso(sheet.day)) : ''}>
+      {choosing && (
+        <ChoicePicker
+          recipeName={choosing.recipe.name}
+          groups={choosing.recipe.choices ?? []}
+          onClose={() => setChoosing(null)}
+          onPick={(choices) => {
+            commit(choosing.target, { recipe_id: choosing.recipe.id }, choices)
+            setChoosing(null)
+          }}
+        />
+      )}
+
+      <Modal
+        open={!!sheet}
+        onClose={() => setSheet(null)}
+        title={sheet ? SLOT_LONG[sheet.slot] + ' · ' + longDate(parseIso(sheet.day)) : ''}
+      >
         {sheet && (
           <div>
             {sheet.recipe ? (
-              <RecipeImage image={sheet.recipe.image} name={sheet.recipe.name} className="mb-4 aspect-[16/9] w-full rounded-3xl" />
+              <RecipeImage
+                image={sheet.recipe.image}
+                name={sheet.recipe.name}
+                className="mb-4 aspect-[16/9] w-full rounded-3xl"
+              />
             ) : null}
             <div className="mb-5 font-display text-2xl font-semibold">{sheet.recipe?.name ?? sheet.title}</div>
+            {sheet.recipe?.choices?.map((g, gi) => (
+              <div key={gi} className="mb-5">
+                <div className="mb-2 text-sm font-medium text-muted">{g.label || 'Au choix'}</div>
+                <ChoiceOptions group={g} value={sheet.choices?.[gi] ?? 0} onChange={(i) => setChoice(sheet, gi, i)} />
+              </div>
+            ))}
             <div className="grid gap-2">
               {sheet.recipe && (
                 <Link to={`/recettes/${sheet.recipe.id}`}>

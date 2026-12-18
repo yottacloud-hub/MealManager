@@ -15,6 +15,28 @@ from .shopping import remembered_store
 router = APIRouter(prefix="/api/plan", tags=["planning"])
 
 
+def chosen_options(e: MealPlanEntry) -> list[dict]:
+    """Option retenue pour chaque choix de la recette (la première si rien n'est choisi)."""
+    if not e.recipe:
+        return []
+    picked = e.choices or []
+    out = []
+    for i, g in enumerate(e.recipe.choices or []):
+        opts = g.get("options") or []
+        if opts:
+            j = picked[i] if i < len(picked) and isinstance(picked[i], int) and 0 <= picked[i] < len(opts) else 0
+            out.append(opts[j])
+    return out
+
+
+def meal_label(e: MealPlanEntry) -> str:
+    """« Cordons bleus (frites) »"""
+    if not e.recipe:
+        return e.title
+    names = [o.get("name", "") for o in chosen_options(e) if o.get("name")]
+    return f"{e.recipe.name} ({', '.join(n.lower() for n in names)})" if names else e.recipe.name
+
+
 def entries_between(db: Session, start: date, end: date) -> list[MealPlanEntry]:
     order = {s: i for i, s in enumerate(SLOTS)}
     rows = db.scalars(select(MealPlanEntry).where(MealPlanEntry.day >= start, MealPlanEntry.day <= end)).unique().all()
@@ -54,6 +76,10 @@ def patch_entry(eid: int, body: PlanEntryPatch, db: Session = Depends(get_db), _
         raise HTTPException(404, "Repas introuvable")
     data = body.model_dump(exclude_unset=True)
     _check(data.get("slot"), data.get("recipe_id"), db)
+    if "recipe_id" in data and data["recipe_id"] != e.recipe_id and "choices" not in data:
+        data["choices"] = []  # autre recette : ses propres choix
+    if data.get("choices", []) is None:
+        data["choices"] = []
     for k, v in data.items():
         setattr(e, k, v)
     db.commit()
@@ -89,7 +115,10 @@ def autofill(body: GenerateShoppingIn, favorites_only: bool = False,
     while d <= body.end:
         for s in slots:
             if (d, s) not in taken:
-                db.add(MealPlanEntry(day=d, slot=s, recipe_id=candidates[i % len(candidates)]))
+                rid = candidates[i % len(candidates)]
+                groups = db.get(Recipe, rid).choices or []
+                picks = [random.randrange(len(g.get("options") or [None])) for g in groups]
+                db.add(MealPlanEntry(day=d, slot=s, recipe_id=rid, choices=picks))
                 i += 1
         d += timedelta(days=1)
     db.commit()
@@ -104,7 +133,8 @@ def generate_shopping(body: GenerateShoppingIn, db: Session = Depends(get_db), _
     for e in entries_between(db, body.start, body.end):
         if not e.recipe:
             continue
-        for ing in e.recipe.ingredients:
+        lines = list(e.recipe.ingredients) + [x for o in chosen_options(e) for x in o.get("ingredients", [])]
+        for ing in lines:
             key = (ing.lower(), e.recipe.name)
             if key in existing:
                 continue
