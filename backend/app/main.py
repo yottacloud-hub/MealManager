@@ -83,6 +83,12 @@ if (static / "assets").exists():
     app.mount("/assets", StaticFiles(directory=static / "assets"), name="assets")
 
 
+# Fichiers sans empreinte dans leur nom : jamais gardés en cache (ni par le téléphone,
+# ni par un proxy), sinon l'iPhone ne voit pas qu'une nouvelle version existe.
+NO_CACHE = {"Cache-Control": "no-cache, no-store, must-revalidate"}
+NO_CACHE_FILES = {"index.html", "sw.js", "registerSW.js", "manifest.webmanifest", "build.json"}
+
+
 @app.exception_handler(404)
 async def spa_fallback(request: Request, exc):
     path = request.url.path
@@ -91,7 +97,7 @@ async def spa_fallback(request: Request, exc):
         return JSONResponse({"detail": detail}, status_code=404)
     candidate = (static / path.lstrip("/")).resolve()
     if candidate.is_file() and static.resolve() in candidate.parents:
-        return FileResponse(candidate)
+        return FileResponse(candidate, headers=NO_CACHE if candidate.name in NO_CACHE_FILES else None)
     name = path.rsplit("/", 1)[-1]
     if name.startswith("apple-touch-icon") and name.endswith(".png"):
         # iOS essaie aussi /apple-touch-icon-120x120.png, -precomposed, etc.
@@ -101,5 +107,5 @@ async def spa_fallback(request: Request, exc):
         return JSONResponse({"detail": "Introuvable"}, status_code=404)
     index = static / "index.html"
     if index.exists():
-        return FileResponse(index, headers={"Cache-Control": "no-cache"})
+        return FileResponse(index, headers=NO_CACHE)
     return JSONResponse({"detail": "Interface non compilée"}, status_code=404)

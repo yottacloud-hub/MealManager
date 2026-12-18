@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   ShieldOff,
   Share,
+  RefreshCw,
   Smartphone,
   SquarePlus,
   Store,
@@ -27,6 +28,7 @@ import { StoresManager } from '../components/stores'
 import { Button, Input, Label, Modal, Switch, useToast } from '../components/ui'
 import { api, type ApiToken, type AppSettings, type Slot, type User } from '../lib/api'
 import { useAppSettings, useAuth } from '../lib/auth'
+import { BUILD_ID, forceUpdate } from '../lib/update'
 import { SLOT_LONG } from '../lib/dates'
 
 function Section({
@@ -568,6 +570,40 @@ function Admin() {
   )
 }
 
+function AppVersion() {
+  const server = useQuery({
+    queryKey: ['version'],
+    queryFn: () => api<{ version: string }>('/api/version'),
+    staleTime: 0,
+  })
+  const [busy, setBusy] = useState(false)
+  return (
+    <Section
+      icon={<RefreshCw className="size-5" />}
+      title="Application"
+      desc="L’appli se met à jour toute seule. Si elle semble bloquée sur une ancienne version, forcez la mise à jour : vos données restent sur le téléphone."
+    >
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-surface-2/70 px-4 py-3">
+        <div className="min-w-0 flex-1 text-sm">
+          <div className="font-medium">Version {server.data?.version ?? '…'}</div>
+          <div className="truncate text-xs text-muted">Interface {BUILD_ID || 'dev'}</div>
+        </div>
+        <Button
+          size="sm"
+          variant="secondary"
+          loading={busy}
+          onClick={() => {
+            setBusy(true)
+            void forceUpdate()
+          }}
+        >
+          <RefreshCw className="size-4" /> Forcer la mise à jour
+        </Button>
+      </div>
+    </Section>
+  )
+}
+
 export default function SettingsPage() {
   const { user } = useAuth()
   const logout = useLogout()
@@ -630,6 +666,8 @@ export default function SettingsPage() {
             </li>
           </ol>
         </Section>
+
+        <AppVersion />
 
         <Integrations />
 
