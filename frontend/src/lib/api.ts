@@ -102,11 +102,11 @@ let onUnauthorized: () => void = () => {}
 export const setUnauthorizedHandler = (fn: () => void) => (onUnauthorized = fn)
 
 /**
- * JSON en ASCII pur : les accents deviennent \u00e9. C'est du JSON standard (le serveur lit
- * le même texte), mais les WAF stricts refusent les octets hors ASCII (Sophos XG, règle 920272).
+ * JSON en ASCII pur : les accents deviennent \u00e9 et « % » \u0025. C'est du JSON standard (le
+ * serveur lit le même texte), mais les WAF stricts refusent ces caractères (Sophos XG, règle 920272).
  */
 export const asciiJson = (v: unknown) =>
-  JSON.stringify(v).replace(/[\u007f-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
+  JSON.stringify(v).replace(/[%\u007f-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
 
 export async function api<T = unknown>(
   path: string,
