@@ -69,6 +69,7 @@ export interface AppSettings {
 }
 
 import { onlineManager } from '@tanstack/react-query'
+import { checkBuild } from './update'
 
 /** Serveur injoignable (pas de réseau, délai dépassé, reverse proxy sans réponse) */
 export class NetworkError extends Error {
@@ -108,6 +109,7 @@ export async function api<T = unknown>(
     onlineManager.setOnline(false)
     throw new NetworkError()
   }
+  checkBuild(res.headers.get('X-App-Build'))
   // 502/503/504 : le reverse proxy ne joint pas l'appli -> traité comme hors ligne
   if (res.status >= 502 && res.status <= 504) {
     onlineManager.setOnline(false)

@@ -6,10 +6,12 @@ import App from './App'
 import { ToastProvider } from './components/ui'
 import { AuthProvider } from './lib/auth'
 import { CACHE_MAX_AGE, CACHE_VERSION, createQueryClient, persister, startConnectivityProbe } from './lib/offline'
+import { startUpdateChecks } from './lib/update'
 import './index.css'
 
 const qc = createQueryClient()
 startConnectivityProbe()
+startUpdateChecks(qc)
 
 const persist = 'indexedDB' in window
 const Provider = ({ children }: { children: React.ReactNode }) =>

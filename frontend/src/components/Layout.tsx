@@ -7,6 +7,7 @@ import { useAuth, useAppSettings } from '../lib/auth'
 import { startOfWeek } from '../lib/dates'
 import { useOnline, usePendingCount } from '../lib/offline'
 import { prefetchForOffline } from '../lib/queries'
+import { reload, useUpdateReady } from '../lib/update'
 
 const NAV = [
   { to: '/', label: 'Semaine', icon: CalendarDays, end: true },
@@ -113,6 +114,20 @@ function UserMenu() {
   )
 }
 
+/** Nouvelle version téléchargée : rechargée à la mise en arrière-plan, ou tout de suite ici */
+function UpdateBanner() {
+  const ready = useUpdateReady()
+  if (!ready) return null
+  return (
+    <button
+      onClick={() => void reload()}
+      className="animate-pop fixed bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] left-1/2 z-50 inline-flex -translate-x-1/2 items-center gap-2 rounded-full bg-ink px-4 py-2.5 text-sm font-medium whitespace-nowrap text-bg shadow-lg lg:bottom-6"
+    >
+      <RefreshCw className="size-4" /> Nouvelle version · Mettre à jour
+    </button>
+  )
+}
+
 export default function Layout() {
   const { user } = useAuth()
   const logout = useLogout()
@@ -120,6 +135,7 @@ export default function Layout() {
   const settings = useAppSettings()
   return (
     <div className="min-h-dvh lg:flex">
+      <UpdateBanner />
       {/* Barre latérale (ordinateur) */}
       <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-line/70 px-4 py-6 lg:flex">
         <div className="mb-8 flex items-center gap-3 px-2">
@@ -152,24 +168,24 @@ export default function Layout() {
           ))}
         </nav>
         <div className="mt-auto">
-        <SyncBadge className="mb-3 ml-2" />
-        <div className="flex items-center gap-3 rounded-2xl py-2 pl-2">
-          <div className="flex size-9 items-center justify-center rounded-full bg-sage-soft text-sm font-semibold text-sage">
-            {(user?.display_name || user?.username || '?').slice(0, 1).toUpperCase()}
+          <SyncBadge className="mb-3 ml-2" />
+          <div className="flex items-center gap-3 rounded-2xl py-2 pl-2">
+            <div className="flex size-9 items-center justify-center rounded-full bg-sage-soft text-sm font-semibold text-sage">
+              {(user?.display_name || user?.username || '?').slice(0, 1).toUpperCase()}
+            </div>
+            <div className="min-w-0 text-sm leading-tight">
+              <div className="truncate font-medium">{user?.display_name || user?.username}</div>
+              <div className="truncate text-xs text-muted">{user?.is_admin ? 'Administrateur' : 'Membre'}</div>
+            </div>
+            <button
+              onClick={logout}
+              title="Se déconnecter"
+              aria-label="Se déconnecter"
+              className="ml-auto flex size-9 shrink-0 items-center justify-center rounded-full text-muted transition hover:bg-surface hover:text-red-600"
+            >
+              <LogOut className="size-[18px]" />
+            </button>
           </div>
-          <div className="min-w-0 text-sm leading-tight">
-            <div className="truncate font-medium">{user?.display_name || user?.username}</div>
-            <div className="truncate text-xs text-muted">{user?.is_admin ? 'Administrateur' : 'Membre'}</div>
-          </div>
-          <button
-            onClick={logout}
-            title="Se déconnecter"
-            aria-label="Se déconnecter"
-            className="ml-auto flex size-9 shrink-0 items-center justify-center rounded-full text-muted transition hover:bg-surface hover:text-red-600"
-          >
-            <LogOut className="size-[18px]" />
-          </button>
-        </div>
         </div>
       </aside>
 
