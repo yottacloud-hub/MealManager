@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ImagePlus, X } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
+import { DifficultyPicker } from '../components/difficulty'
 import { ChoicesEditor, fromDrafts, toDrafts, type GroupDraft } from '../components/ChoicesEditor'
 import { IngredientsEditor, lookupStores, newRow, type IngredientRow } from '../components/IngredientsEditor'
 import { Button, IconButton, Input, Label, PageLoader, RecipeImage, Textarea, useToast } from '../components/ui'
@@ -21,6 +22,7 @@ const EMPTY: RecipeInput = {
   tags: [],
   notes: '',
   rating: 0,
+  difficulty: null,
   favorite: false,
 }
 
@@ -239,6 +241,10 @@ export default function RecipeEdit() {
                 placeholder={String((f.prep_time ?? 0) + (f.cook_time ?? 0) || '')}
               />
             </label>
+          </div>
+          <div>
+            <Label>Difficulté</Label>
+            <DifficultyPicker value={f.difficulty ?? null} onChange={(v) => set('difficulty', v)} />
           </div>
           <label>
             <Label hint="séparées par des virgules">Catégories</Label>

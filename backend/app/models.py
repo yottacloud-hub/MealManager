@@ -48,6 +48,7 @@ class Recipe(Base):
     tags: Mapped[list] = mapped_column(JSON, default=list)
     notes: Mapped[str] = mapped_column(Text, default="")
     rating: Mapped[int] = mapped_column(Integer, default=0)
+    difficulty: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 1 facile, 2 moyen, 3 difficile
     favorite: Mapped[bool] = mapped_column(Boolean, default=False)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

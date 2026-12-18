@@ -13,6 +13,7 @@ import {
   Timer,
   Trash2,
   Users,
+  Gauge,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -24,6 +25,7 @@ import { useAppSettings } from '../lib/auth'
 import { SLOT_LONG, addDays, dayShort, iso, minutes, parseIso } from '../lib/dates'
 import { FavoriteButton, useRecipePatch } from './Recipes'
 import { ChoiceOptions } from '../components/ChoicePicker'
+import { difficultyLabel } from '../components/difficulty'
 
 function PlanModal({ recipe, open, onClose }: { recipe: Recipe; open: boolean; onClose: () => void }) {
   const settings = useAppSettings()
@@ -183,6 +185,7 @@ export default function RecipeDetail() {
     { icon: Flame, label: 'Cuisson', v: minutes(recipe.cook_time) },
     { icon: ChefHat, label: 'Total', v: minutes(recipe.total_time) },
     { icon: Users, label: 'Portions', v: recipe.servings },
+    { icon: Gauge, label: 'Difficulté', v: difficultyLabel(recipe.difficulty) },
   ].filter((m) => m.v)
   const selection = checked.size ? recipe.ingredients.filter((_, i) => checked.has(i)) : recipe.ingredients
 

@@ -19,6 +19,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { PageHeader } from '../components/Layout'
 import { ChoiceOptions, ChoicePicker, entryChoices } from '../components/ChoicePicker'
 import RecipePicker from '../components/RecipePicker'
+import { AutofillModal, type AutofillOptions } from '../components/AutofillModal'
 import { Button, IconButton, Modal, PageLoader, RecipeImage, useToast } from '../components/ui'
 import { api, type PlanEntry, type RecipeSummary, type Slot } from '../lib/api'
 import { useAppSettings } from '../lib/auth'
@@ -98,10 +99,17 @@ export default function Week() {
       update((old) => old.map((e) => (e.id === v.id ? { ...e, day: v.day, slot: v.slot } : e))),
     )
 
+  const [autofillOpen, setAutofillOpen] = useState(false)
   const autofill = useMutation({
-    mutationFn: () => api('/api/plan/autofill', { method: 'POST', json: range }),
+    mutationFn: (o: AutofillOptions) =>
+      api('/api/plan/autofill', {
+        method: 'POST',
+        // les trois niveaux cochés = aucun filtre (recettes sans difficulté comprises)
+        json: { ...range, ...o, difficulties: o.difficulties.length === 3 ? null : o.difficulties },
+      }),
     onSuccess: () => {
       refresh()
+      setAutofillOpen(false)
       toast('Semaine complétée, bon appétit !')
     },
     onError: (e) => toast((e as Error).message, 'error'),
@@ -172,7 +180,7 @@ export default function Week() {
           </span>
         </div>
         <div className="flex gap-2">
-          <Button variant="secondary" size="sm" onClick={() => autofill.mutate()} loading={autofill.isPending}>
+          <Button variant="secondary" size="sm" onClick={() => setAutofillOpen(true)}>
             <Shuffle className="size-4" /> Compléter au hasard
           </Button>
           <Button
@@ -316,6 +324,13 @@ export default function Week() {
         onClose={() => setTarget(null)}
         title={target ? `${SLOT_LONG[target.slot]} · ${longDate(parseIso(target.day))}` : ''}
         onPick={add}
+      />
+
+      <AutofillModal
+        open={autofillOpen}
+        onClose={() => setAutofillOpen(false)}
+        onRun={(o) => autofill.mutate(o)}
+        loading={autofill.isPending}
       />
 
       {choosing && (

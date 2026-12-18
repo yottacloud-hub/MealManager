@@ -53,6 +53,8 @@ MIGRATIONS: list[str] = [
     # 4 : ingrédients au choix (frites ou légumes…)
     "ALTER TABLE recipes ADD COLUMN choices JSON NOT NULL DEFAULT '[]';"
     "ALTER TABLE meal_plan ADD COLUMN choices JSON NOT NULL DEFAULT '[]'",
+    # 5 : difficulté des recettes
+    "ALTER TABLE recipes ADD COLUMN difficulty INTEGER",
 ]
 
 
