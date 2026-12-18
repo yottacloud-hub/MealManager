@@ -4,8 +4,9 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import Store, User
-from ..schemas import StoreIn, StoreOut, StorePatch
+from ..schemas import StoreIn, StoreLookupIn, StoreOut, StorePatch
 from ..security import current_user
+from .shopping import remembered_store
 
 router = APIRouter(prefix="/api/stores", tags=["magasins"])
 
@@ -13,6 +14,12 @@ router = APIRouter(prefix="/api/stores", tags=["magasins"])
 @router.get("", response_model=list[StoreOut])
 def list_stores(db: Session = Depends(get_db), _: User = Depends(current_user)):
     return db.scalars(select(Store).order_by(Store.position, Store.id)).all()
+
+
+@router.post("/lookup", response_model=list[int | None])
+def lookup(body: StoreLookupIn, db: Session = Depends(get_db), _: User = Depends(current_user)):
+    """Magasin retenu pour chaque ingrédient (dans le même ordre)."""
+    return [remembered_store(db, text) for text in body.items]
 
 
 @router.post("", response_model=StoreOut, status_code=201)

@@ -48,6 +48,10 @@ class RecipeIn(BaseModel):
     notes: str = ""
     rating: int = Field(0, ge=0, le=5)
     favorite: bool = False
+    # Magasin choisi pour chaque ingrédient (même ordre que ingredients). Retenu pour
+    # l'ingrédient en général, pas seulement pour cette recette.
+    # id = ce magasin, 0 = aucun magasin, None = ne rien changer.
+    ingredient_stores: list[int | None] | None = None
 
 
 class RecipePatch(BaseModel):
@@ -140,6 +144,10 @@ class StoreIn(BaseModel):
 class StorePatch(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=80)
     color: str | None = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")
+
+
+class StoreLookupIn(BaseModel):
+    items: list[str] = Field(max_length=500)
 
 
 class StoreOut(ORM):
