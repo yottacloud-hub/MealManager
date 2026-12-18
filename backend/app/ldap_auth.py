@@ -121,7 +121,10 @@ def _authenticate_on(server: Server, username: str, password: str) -> LdapUser |
                                  receive_timeout=s.ldap_timeout)
     if not search_conn.bind():
         if s.ldap_bind_dn:
+            log.warning("Refus LDAP : le compte de service %s est refusé (%s)", s.ldap_bind_dn,
+                        search_conn.result.get("message", ""))
             raise LdapError("Échec de connexion du compte de service LDAP")
+        log.warning("Refus LDAP pour %s : mot de passe refusé (bind UPN %s)", username, upn)
         return None
     search_conn.search(
         s.ldap_base_dn,
@@ -130,6 +133,8 @@ def _authenticate_on(server: Server, username: str, password: str) -> LdapUser |
         attributes=["sAMAccountName", "displayName", "mail", "userPrincipalName"],
     )
     if len(search_conn.entries) != 1:
+        log.warning("Refus LDAP pour %s : %d compte(s) trouvé(s) sous %s avec le filtre %s", username,
+                    len(search_conn.entries), s.ldap_base_dn, s.ldap_user_filter)
         return None
     entry = search_conn.entries[0]
     user_dn = entry.entry_dn
@@ -139,12 +144,14 @@ def _authenticate_on(server: Server, username: str, password: str) -> LdapUser |
         user_conn = Connection(server, user_dn, password, authentication=SIMPLE,
                                receive_timeout=s.ldap_timeout)
         if not user_conn.bind():
+            log.warning("Refus LDAP pour %s : mot de passe refusé par l'AD (%s)", username,
+                        user_conn.result.get("message", ""))
             return None
         user_conn.unbind()
 
     # 3) groupes
     if s.ldap_allowed_group and not _in_group(search_conn, user_dn, s.ldap_allowed_group):
-        log.info("Utilisateur %s hors du groupe autorisé", username)
+        log.warning("Refus LDAP pour %s : pas membre du groupe %s", username, s.ldap_allowed_group)
         return None
     is_admin = bool(s.ldap_admin_group) and _in_group(search_conn, user_dn, s.ldap_admin_group)
     search_conn.unbind()
