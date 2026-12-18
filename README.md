@@ -31,6 +31,8 @@ L'application écoute sur le port **8000**. Publiez-la ensuite via le Sophos XG 
 3. Renseignez les variables `LDAP_*` du `.env` (le fichier d'exemple est commenté).
 4. Dans **Réglages › Administration**, le bouton **Tester** vérifie la connexion.
 
+**Redondance** : indiquez plusieurs contrôleurs sur une seule ligne, séparés par des virgules (`LDAP_URL=ldaps://dc01…:636,ldaps://dc02…:636`). Si l'un ne répond pas, l'appli passe au suivant et le met de côté 5 minutes (il reste essayé en dernier recours). Le bouton **Tester** affiche l'état de chaque contrôleur.
+
 Les identifiants acceptés : `prenom.nom`, `DOMAINE\prenom.nom` ou `prenom.nom@domaine.local`. Les groupes imbriqués sont pris en charge. Le compte local `ADMIN_USERNAME` reste disponible en secours si le contrôleur de domaine est injoignable ; videz ces variables pour le désactiver.
 
 Pour LDAPS avec une autorité de certification interne, montez le certificat dans le conteneur (`- ./ca.crt:/ca.crt:ro`) et indiquez `LDAP_CA_FILE=/ca.crt`.
