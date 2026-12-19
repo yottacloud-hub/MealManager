@@ -2,8 +2,9 @@ import clsx from 'clsx'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BookOpen, CalendarDays, CloudOff, LogOut, RefreshCw, Settings, ShoppingBasket } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../lib/api'
+import { ErrorBoundary } from './ErrorBoundary'
 import { useAuth, useAppSettings } from '../lib/auth'
 import { startOfWeek } from '../lib/dates'
 import { useOnline, usePendingCount } from '../lib/offline'
@@ -155,6 +156,7 @@ function UpdateBanner() {
 }
 
 export default function Layout() {
+  const location = useLocation()
   const { user } = useAuth()
   const logout = useLogout()
   useOfflinePrefetch()
@@ -231,7 +233,9 @@ export default function Layout() {
 
       <main className="min-w-0 flex-1 pb-28 lg:pt-safe lg:pb-12">
         <div className="mx-auto max-w-6xl px-4 pt-5 sm:px-6 lg:px-10 lg:pt-10">
-          <Outlet />
+          <ErrorBoundary key={location.pathname}>
+            <Outlet />
+          </ErrorBoundary>
         </div>
       </main>
 
