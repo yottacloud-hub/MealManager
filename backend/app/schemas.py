@@ -124,6 +124,7 @@ class PlanEntryIn(BaseModel):
     title: str = ""
     note: str = ""
     choices: list[int] = []
+    leftovers: bool = False  # aussi pour le repas suivant (restes)
 
 
 class PlanEntryPatch(BaseModel):
@@ -133,6 +134,7 @@ class PlanEntryPatch(BaseModel):
     title: str | None = None
     note: str | None = None
     choices: list[int] | None = None
+    leftovers: bool | None = None  # ajoute / retire les restes au repas suivant
 
 
 class PlanEntryOut(ORM):
@@ -143,6 +145,7 @@ class PlanEntryOut(ORM):
     title: str
     note: str
     choices: list[int] = []
+    leftover_of: int | None = None
     recipe: RecipeSummary | None
 
 

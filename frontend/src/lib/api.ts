@@ -50,6 +50,7 @@ export interface PlanEntry {
   title: string
   note: string
   choices?: number[]
+  leftover_of?: number | null // restes d'un autre repas
   recipe: RecipeSummary | null
 }
 export interface ShoppingItem {

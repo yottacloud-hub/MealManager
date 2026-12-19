@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Heart, Search, Timer } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { recipesQuery } from '../lib/queries'
 import { minutes } from '../lib/dates'
@@ -19,11 +19,13 @@ export default function RecipePicker({
   onClose,
   title,
   onPick,
+  options,
 }: {
   open: boolean
   onClose: () => void
   title: string
   onPick: (v: { recipe_id?: number; title?: string }) => void
+  options?: ReactNode // réglages de l'ajout (ex. « assez pour le soir »)
 }) {
   const [q, setQ] = useState('')
   const [free, setFree] = useState('')
@@ -56,6 +58,7 @@ export default function RecipePicker({
           className="pl-11"
         />
       </div>
+      {options && <div className="mb-4">{options}</div>}
 
       {recipes.isLoading ? (
         <div className="flex justify-center py-10">
@@ -130,7 +133,11 @@ export default function RecipePicker({
             close()
           }}
         >
-          <Input value={free} onChange={(e) => setFree(e.target.value)} placeholder="Texte libre : « Raclette chez mamie »" />
+          <Input
+            value={free}
+            onChange={(e) => setFree(e.target.value)}
+            placeholder="Texte libre : « Raclette chez mamie »"
+          />
           <Button type="submit" variant="secondary" disabled={!free.trim()}>
             Ajouter
           </Button>

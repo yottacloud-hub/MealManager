@@ -19,12 +19,13 @@ import {
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { RecipeHistory } from '../components/History'
+import { LeftoversToggle } from '../components/Leftovers'
 import { Button, IconButton, Modal, PageLoader, RecipeImage, useToast } from '../components/ui'
 import { api, type PlanEntry, type Recipe, type ShoppingItem, type Slot } from '../lib/api'
 import { patchCache, tempId, useSend } from '../lib/offline'
 import { recipeQuery, shoppingQuery } from '../lib/queries'
 import { useAppSettings } from '../lib/auth'
-import { SLOT_LONG, addDays, dayShort, iso, minutes, parseIso } from '../lib/dates'
+import { SLOT_LONG, addDays, dayShort, iso, minutes, nextMeal, parseIso } from '../lib/dates'
 import { FavoriteButton, useRecipePatch } from './Recipes'
 import { ChoiceOptions } from '../components/ChoicePicker'
 import { difficultyLabel } from '../components/difficulty'
@@ -39,22 +40,28 @@ function PlanModal({ recipe, open, onClose }: { recipe: Recipe; open: boolean; o
   const send = useSend()
   const groups = recipe.choices ?? []
   const [picks, setPicks] = useState<(number | undefined)[]>([])
+  const [leftovers, setLeftovers] = useState(false)
   const complete = groups.every((_, i) => picks[i] !== undefined)
   function addToPlan() {
     const choices = groups.map((_, i) => picks[i] ?? 0)
-    send({ path: '/api/plan', method: 'POST', json: { day, slot, recipe_id: recipe.id, choices } }, () => {
+    send({ path: '/api/plan', method: 'POST', json: { day, slot, recipe_id: recipe.id, choices, leftovers } }, () => {
       // ajout immédiat dans la semaine concernée (si elle est en cache)
+      const id = tempId()
+      const meals: PlanEntry[] = [{ id, day, slot, recipe_id: recipe.id, title: '', note: '', choices, recipe }]
+      if (leftovers) {
+        const n = nextMeal(day, slot, slots)
+        meals.push({ ...meals[0], id: tempId(), day: n.day, slot: n.slot as Slot, leftover_of: id })
+      }
       for (const [key] of qc.getQueriesData<PlanEntry[]>({ queryKey: ['plan'] })) {
         const start = String(key[1])
-        if (day >= start && day <= iso(addDays(parseIso(start), 6)))
-          patchCache<PlanEntry[]>(qc, key, (old) => [
-            ...old,
-            { id: tempId(), day, slot, recipe_id: recipe.id, title: '', note: '', choices, recipe },
-          ])
+        const end = iso(addDays(parseIso(start), 6))
+        const mine = meals.filter((m) => m.day >= start && m.day <= end)
+        if (mine.length) patchCache<PlanEntry[]>(qc, key, (old) => [...old, ...mine])
       }
     })
-    toast('Ajouté au menu')
+    toast(leftovers ? 'Ajouté au menu, restes compris' : 'Ajouté au menu')
     setPicks([])
+    setLeftovers(false)
     onClose()
   }
   const days = Array.from({ length: 14 }, (_, i) => addDays(new Date(), i))
@@ -101,6 +108,9 @@ function PlanModal({ recipe, open, onClose }: { recipe: Recipe; open: boolean; o
           />
         </div>
       ))}
+      <div className="mb-5">
+        <LeftoversToggle day={day} slot={slot} slots={slots} checked={leftovers} onChange={setLeftovers} />
+      </div>
       <Button size="lg" className="w-full" onClick={addToPlan} disabled={!complete}>
         <CalendarPlus className="size-4" /> Ajouter
       </Button>
