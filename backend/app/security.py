@@ -109,13 +109,22 @@ def request_is_local(request: Request) -> tuple[bool, str]:
     """(IP du client dans les réseaux autorisés ?, IP vue).
 
     L'IP est celle qu'uvicorn déduit de X-Forwarded-For en ne faisant confiance qu'aux proxies de
-    FORWARDED_ALLOW_IPS. Avec « * », n'importe qui pourrait écrire une fausse IP locale dans cet
-    en-tête : toute requête passée par un proxy est alors refusée.
+    FORWARDED_ALLOW_IPS. Toute requête passée par un proxy est refusée si on ne peut pas s'y fier :
+    - « * » : n'importe qui pourrait écrire une fausse IP locale dans l'en-tête ;
+    - proxy absent de la liste : uvicorn ignore l'en-tête et l'IP vue est celle du proxy lui-même,
+      souvent privée : sans ce contrôle, tout Internet passerait pour le réseau local.
     """
     ip = request.client.host if request.client else ""
     trusted = os.environ.get("FORWARDED_ALLOW_IPS", "127.0.0.1,::1").strip()
-    if trusted == "*" and request.headers.get("x-forwarded-for"):
-        return False, f"{ip}, transmise par un proxy non déclaré dans FORWARDED_ALLOW_IPS"
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        if trusted == "*":
+            return False, f"{ip}, transmise par un proxy non déclaré : FORWARDED_ALLOW_IPS vaut « * »"
+        # proxy de confiance : uvicorn a remplacé l'IP par l'une de celles de l'en-tête
+        hops = {h.strip().strip("[]").rsplit(":", 1)[0] if h.count(":") == 1 else h.strip().strip("[]")
+                for h in forwarded.split(",")}
+        if ip not in hops:
+            return False, f"proxy {ip} absent de FORWARDED_ALLOW_IPS"
     try:
         addr = ipaddress.ip_address(ip)
     except ValueError:
