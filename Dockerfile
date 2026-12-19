@@ -30,5 +30,8 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')" || exit 1
 ENTRYPOINT ["docker-entrypoint.sh"]
-# --proxy-headers : récupère le schéma HTTPS et l'IP client depuis le Sophos XG
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+# --proxy-headers : récupère le schéma HTTPS et l'IP client depuis le Sophos XG.
+# Proxies de confiance : FORWARDED_ALLOW_IPS (lu par uvicorn). Mettez l'IP du Sophos dans le .env
+# pour que l'IP client soit fiable (indispensable avec ADMIN_LOCAL_ONLY=true).
+ENV FORWARDED_ALLOW_IPS="*"
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]

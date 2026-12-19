@@ -1,6 +1,8 @@
 """Sessions (JWT en cookie httpOnly), mots de passe locaux et jetons d'API."""
 import hashlib
 import hmac
+import ipaddress
+import os
 import secrets
 import time
 from collections import defaultdict, deque
@@ -97,6 +99,41 @@ def user_from_api_token(db: Session, raw: str) -> User | None:
 
 
 # ---------- dépendances ----------
+# ---------- compte local limité au réseau local ----------
+def local_only(user: User) -> bool:
+    """Compte local (admin de secours) avec ADMIN_LOCAL_ONLY : réseau local uniquement, sans MFA."""
+    return get_settings().admin_local_only and user.source == "local"
+
+
+def request_is_local(request: Request) -> tuple[bool, str]:
+    """(IP du client dans les réseaux autorisés ?, IP vue).
+
+    L'IP est celle qu'uvicorn déduit de X-Forwarded-For en ne faisant confiance qu'aux proxies de
+    FORWARDED_ALLOW_IPS. Avec « * », n'importe qui pourrait écrire une fausse IP locale dans cet
+    en-tête : toute requête passée par un proxy est alors refusée.
+    """
+    ip = request.client.host if request.client else ""
+    trusted = os.environ.get("FORWARDED_ALLOW_IPS", "127.0.0.1,::1").strip()
+    if trusted == "*" and request.headers.get("x-forwarded-for"):
+        return False, f"{ip}, transmise par un proxy non déclaré dans FORWARDED_ALLOW_IPS"
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False, ip
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    for net in get_settings().admin_allowed_networks.split(","):
+        try:
+            if net.strip() and addr in ipaddress.ip_network(net.strip(), strict=False):
+                return True, ip
+        except ValueError:
+            continue
+    return False, ip
+
+
+LOCAL_ONLY_MSG = "Ce compte ne peut se connecter que depuis le réseau local"
+
+
 def current_user(request: Request, db: Session = Depends(get_db)) -> User:
     token = request.cookies.get(COOKIE_NAME)
     if token:
@@ -105,6 +142,9 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User:
             # seules les sessions complètes (après double authentification) sont acceptées
             if data.get("typ", "session") == "session":
                 user = db.get(User, int(data["sub"]))
+                if user and local_only(user) and not request_is_local(request)[0]:
+                    # session ouverte en local puis réutilisée depuis l'extérieur
+                    raise HTTPException(status.HTTP_401_UNAUTHORIZED, LOCAL_ONLY_MSG)
                 if user:
                     return user
         except (jwt.PyJWTError, KeyError, ValueError):
