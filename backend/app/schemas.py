@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 SLOTS = ("breakfast", "lunch", "snack", "dinner")
 
@@ -271,6 +271,9 @@ class AppSettingsOut(BaseModel):
     household_name: str
     home_assistant: bool
     calendar: bool
+    pets_enabled: bool
+    pets: list[str]
+    pet_items: list[str]
 
 
 class AppSettingsIn(BaseModel):
@@ -279,3 +282,24 @@ class AppSettingsIn(BaseModel):
     household_name: str | None = Field(None, max_length=80)
     home_assistant: bool | None = None
     calendar: bool | None = None
+    pets_enabled: bool | None = None
+    pets: list[str] | None = Field(None, max_length=10)
+    pet_items: list[str] | None = Field(None, max_length=20)
+
+    @field_validator("pets", "pet_items")
+    @classmethod
+    def _names(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return v
+        out: list[str] = []
+        for x in v:
+            x = " ".join(x.split())[:40]
+            if x and x.casefold() not in {o.casefold() for o in out}:
+                out.append(x)
+        return out
+
+
+class ShoppingLockOut(BaseModel):
+    locked: bool
+    by: str = ""
+    at: datetime | None = None
