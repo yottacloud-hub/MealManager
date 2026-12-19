@@ -55,6 +55,8 @@ MIGRATIONS: list[str] = [
     "ALTER TABLE meal_plan ADD COLUMN choices JSON NOT NULL DEFAULT '[]'",
     # 5 : difficulté des recettes
     "ALTER TABLE recipes ADD COLUMN difficulty INTEGER",
+    # 6 : historique de la liste de courses (table créée par create_all)
+    "SELECT 1",
 ]
 
 

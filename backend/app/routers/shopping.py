@@ -1,11 +1,13 @@
+from datetime import datetime, timedelta, timezone
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..ingredients import ingredient_key
-from ..models import IngredientStore, ShoppingItem, Store, User
-from ..schemas import ShoppingIn, ShoppingOut, ShoppingPatch
+from ..models import IngredientStore, ShoppingItem, ShoppingSnapshot, Store, User
+from ..schemas import ShoppingIn, ShoppingOut, ShoppingPatch, SnapshotOut
 from ..security import current_user
 
 router = APIRouter(prefix="/api/shopping", tags=["courses"])
@@ -31,6 +33,77 @@ def remember_store(db: Session, text: str, store_id: int | None) -> None:
         db.add(IngredientStore(key=key, store_id=store_id))
 
 
+# --- Historique -------------------------------------------------------------
+
+KEEP_SNAPSHOTS = 40
+AUTO_EVERY = timedelta(minutes=30)
+
+
+def _aware(dt: datetime) -> datetime:
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _state(db: Session) -> list[dict]:
+    rows = db.scalars(select(ShoppingItem).order_by(ShoppingItem.position, ShoppingItem.id))
+    return [{"text": i.text, "checked": i.checked, "source": i.source, "store_id": i.store_id} for i in rows]
+
+
+def snapshot(db: Session, reason: str, auto: bool = False) -> None:
+    """Mémorise la liste actuelle avant de la modifier.
+
+    auto=True : sauvegarde de fond, au plus une toutes les 30 minutes (ajouts, cases cochées…).
+    Rien n'est enregistré si la liste est vide ou identique à la dernière sauvegarde.
+    """
+    items = _state(db)
+    if not items:
+        return
+    last = db.scalars(select(ShoppingSnapshot).order_by(ShoppingSnapshot.id.desc()).limit(1)).first()
+    if last:
+        if last.items == items:
+            return
+        if auto and datetime.now(timezone.utc) - _aware(last.created_at) < AUTO_EVERY:
+            return
+    db.add(ShoppingSnapshot(reason=reason, items=items))
+    db.flush()
+    old = db.scalars(select(ShoppingSnapshot.id).order_by(ShoppingSnapshot.id.desc()).offset(KEEP_SNAPSHOTS)).all()
+    if old:
+        db.execute(delete(ShoppingSnapshot).where(ShoppingSnapshot.id.in_(old)))
+
+
+@router.get("/history", response_model=list[SnapshotOut])
+def history(db: Session = Depends(get_db), _: User = Depends(current_user)):
+    out = []
+    for s in db.scalars(select(ShoppingSnapshot).order_by(ShoppingSnapshot.id.desc())):
+        todo = [i["text"] for i in s.items if not i.get("checked")]
+        out.append(SnapshotOut(
+            id=s.id, created_at=_aware(s.created_at), reason=s.reason, count=len(s.items),
+            checked=len(s.items) - len(todo), preview=(todo or [i["text"] for i in s.items])[:6],
+        ))
+    return out
+
+
+@router.post("/history/{sid}/restore", response_model=list[ShoppingOut])
+def restore(sid: int, db: Session = Depends(get_db), _: User = Depends(current_user)):
+    """Remplace la liste par une sauvegarde (l'état actuel est sauvegardé avant : on peut revenir)."""
+    snap = db.get(ShoppingSnapshot, sid)
+    if not snap:
+        raise HTTPException(404, "Sauvegarde introuvable")
+    items = list(snap.items)
+    snapshot(db, "Avant restauration")
+    db.execute(delete(ShoppingItem))
+    stores = set(db.scalars(select(Store.id)))
+    for pos, i in enumerate(items, start=1):
+        db.add(ShoppingItem(
+            text=str(i.get("text", ""))[:500], checked=bool(i.get("checked")), source=str(i.get("source", ""))[:300],
+            store_id=i.get("store_id") if i.get("store_id") in stores else None, position=pos,
+        ))
+    db.commit()
+    return db.scalars(select(ShoppingItem).order_by(ShoppingItem.position, ShoppingItem.id)).all()
+
+
+# --- Liste ------------------------------------------------------------------
+
+
 @router.get("", response_model=list[ShoppingOut])
 def list_items(db: Session = Depends(get_db), _: User = Depends(current_user)):
     return db.scalars(select(ShoppingItem).order_by(ShoppingItem.position, ShoppingItem.id)).all()
@@ -38,6 +111,7 @@ def list_items(db: Session = Depends(get_db), _: User = Depends(current_user)):
 
 @router.post("", response_model=ShoppingOut, status_code=201)
 def add_item(body: ShoppingIn, db: Session = Depends(get_db), _: User = Depends(current_user)):
+    snapshot(db, "Sauvegarde automatique", auto=True)
     pos = (db.scalar(select(func.max(ShoppingItem.position))) or 0) + 1
     data = body.model_dump(exclude_unset=True)
     if "store_id" in data:
@@ -59,6 +133,7 @@ def patch_item(iid: int, body: ShoppingPatch, db: Session = Depends(get_db), _: 
     it = db.get(ShoppingItem, iid)
     if not it:
         raise HTTPException(404, "Article introuvable")
+    snapshot(db, "Sauvegarde automatique", auto=True)
     data = body.model_dump(exclude_unset=True)
     if "store_id" in data:
         if data["store_id"] is not None and not db.get(Store, data["store_id"]):
@@ -77,12 +152,14 @@ def patch_item(iid: int, body: ShoppingPatch, db: Session = Depends(get_db), _: 
 def delete_item(iid: int, db: Session = Depends(get_db), _: User = Depends(current_user)):
     it = db.get(ShoppingItem, iid)
     if it:
+        snapshot(db, "Sauvegarde automatique", auto=True)
         db.delete(it)
         db.commit()
 
 
 @router.post("/clear")
 def clear(checked_only: bool = True, db: Session = Depends(get_db), _: User = Depends(current_user)):
+    snapshot(db, "Avant « Retirer les articles cochés »" if checked_only else "Avant « Tout vider »")
     stmt = delete(ShoppingItem)
     if checked_only:
         stmt = stmt.where(ShoppingItem.checked.is_(True))

@@ -94,6 +94,16 @@ class ShoppingItem(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class ShoppingSnapshot(Base):
+    """État de la liste de courses avant une modification (historique, restauration)."""
+
+    __tablename__ = "shopping_snapshots"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    reason: Mapped[str] = mapped_column(String(120), default="")
+    items: Mapped[list] = mapped_column(JSON, default=list)
+
+
 class ApiToken(Base):
     __tablename__ = "api_tokens"
     id: Mapped[int] = mapped_column(primary_key=True)

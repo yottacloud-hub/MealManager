@@ -10,7 +10,7 @@ from ..db import get_db
 from ..models import MealPlanEntry, Recipe, ShoppingItem, User
 from ..schemas import SLOTS, AutofillIn, GenerateShoppingIn, PlanEntryIn, PlanEntryOut, PlanEntryPatch, ShoppingOut
 from ..security import current_user
-from .shopping import remembered_store
+from .shopping import remembered_store, snapshot
 
 router = APIRouter(prefix="/api/plan", tags=["planning"])
 
@@ -140,7 +140,8 @@ def autofill(body: AutofillIn, favorites_only: bool = False,
 
 @router.post("/shopping", response_model=list[ShoppingOut])
 def generate_shopping(body: GenerateShoppingIn, db: Session = Depends(get_db), _: User = Depends(current_user)):
-    """Ajoute à la liste de courses les ingrédients des recettes de la période."""
+    """Ajoute à la liste de courses les ingrédients des recettes de la période (sans rien effacer)."""
+    snapshot(db, "Avant « Faire la liste »")
     existing = {(i.text.lower(), i.source) for i in db.scalars(select(ShoppingItem))}
     pos = len(existing)
     for e in entries_between(db, body.start, body.end):
