@@ -227,6 +227,8 @@ class AutofillIn(BaseModel):
     difficulties: list[int] | None = None  # niveaux autorisés ; None = tous (y compris non renseignés)
     easy_weekdays: bool = False  # du lundi au vendredi : recettes faciles uniquement
     favorites_only: bool = False
+    tags: list[str] = []  # types de plat : la recette doit avoir l'une de ces catégories (vide = toutes)
+    avoid_weeks: int = Field(2, ge=0, le=8)  # pas de recette servie ces N dernières semaines (si possible)
 
 
 class GenerateShoppingIn(BaseModel):

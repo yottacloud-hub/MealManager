@@ -1,5 +1,8 @@
-import { Heart, Shuffle } from 'lucide-react'
-import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import clsx from 'clsx'
+import { Check, Heart, Shuffle } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { recipesQuery } from '../lib/queries'
 import { DifficultyFilter } from './difficulty'
 import { Button, Modal, Switch } from './ui'
 
@@ -7,10 +10,19 @@ export interface AutofillOptions {
   difficulties: number[] // vide = tous les niveaux
   easy_weekdays: boolean
   favorites_only: boolean
+  tags: string[] // types de plat (vide = tous)
+  avoid_weeks: number // ne pas reprendre une recette servie ces N dernières semaines
 }
 
 const KEY = 'mm.autofill'
-const DEFAULTS: AutofillOptions = { difficulties: [1, 2, 3], easy_weekdays: false, favorites_only: false }
+const DEFAULTS: AutofillOptions = {
+  difficulties: [1, 2, 3],
+  easy_weekdays: false,
+  favorites_only: false,
+  tags: [],
+  avoid_weeks: 2,
+}
+const AVOID = [0, 1, 2, 3, 4]
 function load(): AutofillOptions {
   try {
     return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') }
@@ -33,6 +45,17 @@ export function AutofillModal({
 }) {
   const [o, setO] = useState<AutofillOptions>(load)
   const all = o.difficulties.length === 3
+  // catégories existantes, les plus utilisées d'abord
+  const recipes = useQuery(recipesQuery)
+  const tags = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const r of recipes.data ?? []) for (const t of r.tags) m.set(t, (m.get(t) ?? 0) + 1)
+    return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'fr'))
+  }, [recipes.data])
+  // types de plat mémorisés qui n'existent plus : ignorés
+  const picked = o.tags.filter((t) => tags.some(([x]) => x === t))
+  const toggleTag = (t: string) =>
+    setO({ ...o, tags: picked.includes(t) ? picked.filter((x) => x !== t) : [...picked, t] })
   const row = (
     label: string,
     desc: string,
@@ -66,6 +89,61 @@ export function AutofillModal({
                 : 'Choisissez au moins un niveau.'}
           </p>
         </div>
+        {tags.length > 0 && (
+          <div>
+            <div className="mb-2 text-sm font-medium">Type de plat</div>
+            <div className="flex flex-wrap gap-1.5">
+              {tags.map(([t, n]) => {
+                const on = picked.includes(t)
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => toggleTag(t)}
+                    className={clsx(
+                      'inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition',
+                      on ? 'border-ink bg-ink text-bg' : 'border-line text-ink/80 hover:border-ink/30',
+                    )}
+                  >
+                    {on && <Check className="size-3.5" />}
+                    {t}
+                    <span className={clsx('text-xs', on ? 'text-bg/70' : 'text-muted')}>{n}</span>
+                  </button>
+                )
+              })}
+            </div>
+            <p className="mt-2 text-xs text-muted">
+              {picked.length
+                ? `Seules les recettes classées ${picked.map((t) => `« ${t} »`).join(' ou ')} sont proposées.`
+                : 'Aucun choisi : tous les types de plat.'}
+            </p>
+          </div>
+        )}
+        <div>
+          <div className="mb-2 text-sm font-medium">Éviter les recettes servies récemment</div>
+          <div className="grid grid-cols-5 gap-1.5">
+            {AVOID.map((w) => (
+              <button
+                key={w}
+                type="button"
+                aria-pressed={o.avoid_weeks === w}
+                onClick={() => setO({ ...o, avoid_weeks: w })}
+                className={clsx(
+                  'h-10 rounded-2xl border text-sm font-medium transition',
+                  o.avoid_weeks === w ? 'border-ink bg-ink text-bg' : 'border-line text-muted hover:border-ink/30',
+                )}
+              >
+                {w === 0 ? 'Non' : `${w} sem.`}
+              </button>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-muted">
+            {o.avoid_weeks
+              ? `Pas de recette servie ces ${o.avoid_weeks > 1 ? `${o.avoid_weeks} dernières semaines` : 'derniers 7 jours'} ; s’il n’y en a pas assez, celles servies il y a le plus longtemps passent d’abord.`
+              : 'Les recettes peuvent revenir d’une semaine sur l’autre (jamais deux fois dans la même semaine si possible).'}
+          </p>
+        </div>
         <div className="flex flex-col gap-2">
           {row(
             'Facile en semaine',
@@ -86,8 +164,9 @@ export function AutofillModal({
           loading={loading}
           disabled={!o.difficulties.length}
           onClick={() => {
-            localStorage.setItem(KEY, JSON.stringify(o))
-            onRun(o)
+            const opts = { ...o, tags: picked }
+            localStorage.setItem(KEY, JSON.stringify(opts))
+            onRun(opts)
           }}
         >
           <Shuffle className="size-4" /> Compléter
