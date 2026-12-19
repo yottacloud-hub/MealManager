@@ -166,6 +166,15 @@ class ShoppingOut(ORM):
     store_id: int | None
 
 
+class SnapshotOut(BaseModel):
+    id: int
+    created_at: datetime
+    reason: str
+    count: int
+    checked: int
+    preview: list[str]
+
+
 class StoreIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     color: str = Field("#d9623b", pattern=r"^#[0-9a-fA-F]{6}$")

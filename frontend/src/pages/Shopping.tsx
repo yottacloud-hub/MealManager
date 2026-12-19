@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { Check, Clock, Plus, ShoppingBasket, Store as StoreIcon, Trash2, X } from 'lucide-react'
+import { Check, Clock, History, Plus, ShoppingBasket, Store as StoreIcon, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { PageHeader } from '../components/Layout'
+import { ShoppingHistory } from '../components/ShoppingHistory'
 import { StoreDot, StorePicker } from '../components/stores'
 import { Button, Chip, EmptyState, Input, Modal, PageLoader } from '../components/ui'
 import type { ShoppingItem, Store } from '../lib/api'
@@ -28,6 +29,7 @@ export default function Shopping() {
   const [filter, setFilter] = useStored<Filter>('mm.shopFilter', 'all')
   const [group, setGroup] = useStored<Group>('mm.shopGroup', 'store')
   const [confirmAll, setConfirmAll] = useState(false)
+  const [showHistory, setShowHistory] = useState(false)
   const [picking, setPicking] = useState<ShoppingItem | null>(null)
   // Rafraîchissement régulier : pratique quand on fait les courses à deux
   const items = useQuery({ ...shoppingQuery, refetchInterval: 8000 })
@@ -149,11 +151,16 @@ export default function Shopping() {
         subtitle={all.length ? `${countFor('all')} à acheter · ${all.filter((i) => i.checked).length} dans le panier` : ' '}
         title="Courses"
         actions={
-          all.length > 0 && (
-            <Button variant="ghost" size="sm" onClick={() => setConfirmAll(true)}>
-              <Trash2 className="size-4" /> Tout vider
+          <>
+            <Button variant="ghost" size="sm" onClick={() => setShowHistory(true)} aria-label="Historique">
+              <History className="size-4" /> <span className="hidden sm:inline">Historique</span>
             </Button>
-          )
+            {all.length > 0 && (
+              <Button variant="ghost" size="sm" onClick={() => setConfirmAll(true)}>
+                <Trash2 className="size-4" /> Tout vider
+              </Button>
+            )}
+          </>
         }
       />
 
@@ -194,8 +201,8 @@ export default function Shopping() {
           className="h-12 shadow-soft"
           enterKeyHint="done"
         />
-        <Button type="submit" size="lg" className="size-12 shrink-0 px-0" aria-label="Ajouter" disabled={!text.trim()}>
-          <Plus className="size-5" />
+        <Button type="submit" size="lg" className="size-12 shrink-0 px-0!" aria-label="Ajouter" disabled={!text.trim()}>
+          <Plus className="size-5 shrink-0" />
         </Button>
       </form>
 
@@ -292,8 +299,10 @@ export default function Shopping() {
         onPick={(id) => picking && setStore(picking, id)}
       />
 
+      <ShoppingHistory open={showHistory} onClose={() => setShowHistory(false)} />
+
       <Modal open={confirmAll} onClose={() => setConfirmAll(false)} title="Vider la liste ?">
-        <p className="mb-6 text-muted">Tous les articles, cochés ou non, seront supprimés.</p>
+        <p className="mb-6 text-muted">Tous les articles, cochés ou non, seront supprimés. Vous pourrez les récupérer depuis l’historique.</p>
         <div className="grid grid-cols-2 gap-2">
           <Button variant="secondary" size="lg" onClick={() => setConfirmAll(false)}>
             Annuler
