@@ -50,10 +50,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 
+/**
+ * Valeurs par défaut des réglages ajoutés au fil des versions : la copie gardée sur
+ * l'appareil (ou un serveur pas encore mis à jour) peut ne pas les contenir.
+ */
+const SETTINGS_DEFAULTS: Pick<AppSettings, 'pets_enabled' | 'pets' | 'pet_items'> = {
+  pets_enabled: false,
+  pets: [],
+  pet_items: [],
+}
+export const withDefaults = (s: AppSettings): AppSettings => ({
+  ...SETTINGS_DEFAULTS,
+  ...s,
+  pets: Array.isArray(s.pets) ? s.pets : [],
+  pet_items: Array.isArray(s.pet_items) ? s.pet_items : [],
+})
+
 export function useAppSettings() {
   return useQuery({
     queryKey: ['settings'],
     queryFn: () => api<AppSettings>('/api/settings'),
     staleTime: 60_000,
+    select: withDefaults,
   })
 }
