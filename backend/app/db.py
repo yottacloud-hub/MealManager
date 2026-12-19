@@ -59,6 +59,8 @@ MIGRATIONS: list[str] = [
     "SELECT 1",
     # 7 : historique des recettes et du planning (tables créées par create_all)
     "SELECT 1",
+    # 8 : regroupement des mêmes ingrédients dans la liste de courses
+    "ALTER TABLE shopping_items ADD COLUMN parts JSON NOT NULL DEFAULT '[]'",
 ]
 
 

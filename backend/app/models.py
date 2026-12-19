@@ -118,6 +118,8 @@ class ShoppingItem(Base):
     store_id: Mapped[int | None] = mapped_column(ForeignKey("stores.id", ondelete="SET NULL"), nullable=True)
     position: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # lignes regroupées dans cet article : [{"text": "200 g de lardons", "source": "Quiche", "entry": 12}]
+    parts: Mapped[list] = mapped_column(JSON, default=list)
 
 
 class ShoppingSnapshot(Base):

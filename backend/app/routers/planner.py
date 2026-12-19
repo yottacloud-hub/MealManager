@@ -12,6 +12,7 @@ from ..models import MealPlanEntry, PlanSnapshot, Recipe, ShoppingItem, User
 from ..schemas import (SLOTS, AutofillIn, GenerateShoppingIn, PlanEntryIn, PlanEntryOut, PlanEntryPatch,
                        PlanSnapshotOut, ShoppingOut)
 from ..security import current_user
+from ..ingredients import group_key, merged_text
 from .shopping import remembered_store, snapshot
 
 router = APIRouter(prefix="/api/plan", tags=["planning"])
@@ -272,23 +273,58 @@ def autofill(body: AutofillIn, favorites_only: bool = False,
     return entries_between(db, body.start, body.end)
 
 
+def _sources(parts: list[dict]) -> str:
+    """« Quiche · Gratin ×2 »"""
+    counts: dict[str, int] = {}
+    for p in parts:
+        if p.get("source"):
+            counts[p["source"]] = counts.get(p["source"], 0) + 1
+    return " · ".join(f"{s} ×{n}" if n > 1 else s for s, n in counts.items())
+
+
 @router.post("/shopping", response_model=list[ShoppingOut])
 def generate_shopping(body: GenerateShoppingIn, db: Session = Depends(get_db), _: User = Depends(current_user)):
-    """Ajoute à la liste de courses les ingrédients des recettes de la période (sans rien effacer)."""
+    """Ajoute à la liste de courses les ingrédients des recettes de la période, sans rien effacer.
+
+    Les mêmes ingrédients sont regroupés en un seul article, quantités additionnées
+    (« Lardons — 350 g ») ; chaque article garde ses lignes d'origine. Une ligne déjà ajoutée
+    (même repas) ne l'est pas une deuxième fois ; un plat prévu deux fois compte deux fois.
+    Les articles cochés ne sont pas modifiés.
+    """
     snapshot(db, "Avant « Faire la liste »")
-    existing = {(i.text.lower(), i.source) for i in db.scalars(select(ShoppingItem))}
-    pos = len(existing)
+    items = list(db.scalars(select(ShoppingItem).order_by(ShoppingItem.position, ShoppingItem.id)))
+    done: set[tuple] = set()
+    for i in items:
+        for p in i.parts or []:
+            done.add((p.get("entry"), p["text"].lower()))
+        if not i.parts:  # ancien article ou article ajouté à la main
+            done.add(("old", i.text.lower(), i.source))
+    groups = {group_key((i.parts or [{"text": i.text}])[0]["text"]): i for i in items if not i.checked}
+    pos = max((i.position for i in items), default=0)
     for e in entries_between(db, body.start, body.end):
         if not e.recipe:
             continue
         lines = list(e.recipe.ingredients) + [x for o in chosen_options(e) for x in o.get("ingredients", [])]
         for ing in lines:
-            key = (ing.lower(), e.recipe.name)
-            if key in existing:
+            ing = ing.strip()
+            if not ing or (e.id, ing.lower()) in done or ("old", ing.lower(), e.recipe.name) in done:
                 continue
-            existing.add(key)
-            pos += 1
-            db.add(ShoppingItem(text=ing, source=e.recipe.name, position=pos,
-                                store_id=remembered_store(db, ing)))
+            done.add((e.id, ing.lower()))
+            part = {"text": ing, "source": e.recipe.name, "entry": e.id}
+            key = group_key(ing)
+            item = groups.get(key) if key else None
+            if item is None:
+                pos += 1
+                item = ShoppingItem(text=ing, source=e.recipe.name, position=pos, parts=[part],
+                                    store_id=remembered_store(db, ing))
+                db.add(item)
+                if key:
+                    groups[key] = item
+                continue
+            parts = list(item.parts or []) or [{"text": item.text, "source": item.source}]
+            parts.append(part)
+            item.parts = parts
+            item.text = merged_text([p["text"] for p in parts])
+            item.source = _sources(parts)
     db.commit()
     return db.scalars(select(ShoppingItem).order_by(ShoppingItem.checked, ShoppingItem.position)).all()

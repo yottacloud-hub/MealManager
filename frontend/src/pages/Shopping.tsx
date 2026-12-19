@@ -22,6 +22,28 @@ function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
   return [v, (n: T) => (localStorage.setItem(key, JSON.stringify(n)), setV(n))]
 }
 
+/** Détail d'un article regroupé : « Quiche : 2 × 200 g · Carbo : 150 g · ajouté à la main » */
+function partsDetail(parts: NonNullable<ShoppingItem['parts']>) {
+  const bySource = new Map<string, Map<string, number>>()
+  for (const p of parts) {
+    const q = bySource.get(p.source) ?? new Map<string, number>()
+    const label = p.qty || (p.source ? '' : p.text)
+    q.set(label, (q.get(label) ?? 0) + 1)
+    bySource.set(p.source, q)
+  }
+  return [...bySource]
+    .map(([source, qs]) => {
+      const amounts = [...qs]
+        .filter(([q]) => q)
+        .map(([q, n]) => (n > 1 ? `${n} × ${q}` : q))
+        .join(' + ')
+      const times = [...qs.values()].reduce((a, b) => a + b, 0)
+      if (!source) return `ajouté à la main${amounts ? ` : ${amounts}` : ''}`
+      return amounts ? `${source} : ${amounts}` : times > 1 ? `${source} ×${times}` : source
+    })
+    .join(' · ')
+}
+
 export default function Shopping() {
   const qc = useQueryClient()
   const send = useSend()
@@ -89,7 +111,11 @@ export default function Shopping() {
     if (rest.length) groups.push({ key: 'none', title: 'Sans magasin', items: rest })
   } else if (effectiveGroup === 'recipe') {
     const m = new Map<string, ShoppingItem[]>()
-    for (const it of todo) m.set(it.source || 'Divers', [...(m.get(it.source || 'Divers') ?? []), it])
+    for (const it of todo) {
+      const names = [...new Set((it.parts ?? []).map((p) => p.source).filter(Boolean))]
+      const k = names.length > 1 ? 'Plusieurs recettes' : names[0] || it.source || 'Divers'
+      m.set(k, [...(m.get(k) ?? []), it])
+    }
     for (const [k, list] of m) groups.push({ key: k, title: k, items: list })
   } else if (todo.length) groups.push({ key: 'flat', title: '', items: todo })
 
@@ -114,8 +140,14 @@ export default function Shopping() {
           </span>
           <span className="min-w-0">
             <span className={clsx('block leading-snug', it.checked && 'text-muted line-through')}>{it.text}</span>
-            {it.source && effectiveGroup !== 'recipe' && (
-              <span className="block truncate text-xs text-muted">{it.source}</span>
+            {(it.parts?.length ?? 0) > 1 ? (
+              // article regroupé : le détail par recette
+              <span className={clsx('text-xs text-muted', it.checked ? 'block' : 'line-clamp-2')}>
+                {partsDetail(it.parts!)}
+              </span>
+            ) : (
+              it.source &&
+              effectiveGroup !== 'recipe' && <span className="block truncate text-xs text-muted">{it.source}</span>
             )}
           </span>
         </button>
