@@ -1,4 +1,5 @@
 import random
+import unicodedata
 from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -193,16 +194,47 @@ def delete_entry(eid: int, db: Session = Depends(get_db), user: User = Depends(c
         db.commit()
 
 
+LOOKBACK_DAYS = 56
+
+
+def _norm(s: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", s.lower()) if unicodedata.category(c) != "Mn")
+
+
+def _pick(fits: list[Recipe], day: date, served: dict[int, list[date]], used: set[int], cutoff: date) -> Recipe:
+    """Tirage d'une recette pour ce jour.
+
+    1. Recettes pas encore tirées et non servies depuis `cutoff` (les semaines précédentes entières,
+       la période remplie et les repas déjà prévus après), au hasard, en favorisant celles qu'on
+       n'a pas mangées depuis longtemps.
+    2. Sinon, celle dont le repas le plus proche est le plus éloigné (répétition la moins gênante).
+    """
+    def gap(r: Recipe) -> int:  # jours depuis (ou jusqu'à) le repas le plus proche ; 999 = jamais
+        days = served.get(r.id)
+        return min(abs((day - x).days) for x in days) if days else 999
+
+    fresh = [r for r in fits if r.id not in used and all(x < cutoff for x in served.get(r.id, []))]
+    if fresh:
+        return random.choices(fresh, weights=[min(gap(r), LOOKBACK_DAYS) + 7 for r in fresh])[0]
+    best = max(gap(r) for r in fits)
+    return random.choice([r for r in fits if gap(r) == best])
+
+
 @router.post("/autofill", response_model=list[PlanEntryOut])
 def autofill(body: AutofillIn, favorites_only: bool = False,
              db: Session = Depends(get_db), user: User = Depends(current_user)):
-    """Remplit les créneaux vides de la période avec des recettes au hasard,
-    selon les difficultés choisies (et des plats faciles en semaine si demandé)."""
+    """Remplit les créneaux vides de la période avec des recettes au hasard, selon les difficultés
+    et types de plat choisis, en évitant les recettes servies les semaines précédentes."""
     slots = [s for s in app_settings.get_all(db)["slots"] if s in ("lunch", "dinner")] or ["dinner"]
     q = select(Recipe)
     if body.favorites_only or favorites_only:
         q = q.where(Recipe.favorite.is_(True))
     pool = list(db.scalars(q).all())
+    if body.tags:
+        wanted = {_norm(t) for t in body.tags if t.strip()}
+        pool = [r for r in pool if wanted & {_norm(t) for t in r.tags or []}]
+        if not pool:
+            raise HTTPException(400, "Aucune recette de ce type : vérifiez les catégories de vos recettes")
     allowed = set(body.difficulties) if body.difficulties else None
 
     def ok(r: Recipe, d: date) -> bool:
@@ -215,11 +247,13 @@ def autofill(body: AutofillIn, favorites_only: bool = False,
         raise HTTPException(400, "Aucune recette ne correspond : renseignez la difficulté de vos recettes")
     plan_snapshot(db, body.start, body.end, "Avant « Compléter au hasard »", user)
     taken = {(e.day, e.slot) for e in entries_between(db, body.start, body.end)}
-    recent = {e.recipe_id for e in entries_between(db, body.start - timedelta(days=14), body.end)}
-    random.shuffle(pool)
-    # d'abord des recettes pas servies récemment ni déjà tirées, sinon on accepte une répétition
-    pool.sort(key=lambda r: r.id in recent)
+    # dernière fois que chaque recette a été servie (8 semaines avant, et repas déjà prévus)
+    served: dict[int, list[date]] = {}
+    for e in entries_between(db, body.start - timedelta(days=LOOKBACK_DAYS), body.end + timedelta(days=7)):
+        if e.recipe_id:
+            served.setdefault(e.recipe_id, []).append(e.day)
     used: set[int] = set()
+    cutoff = body.start - timedelta(days=7 * body.avoid_weeks)
     d = body.start
     while d <= body.end:
         for s in slots:
@@ -228,8 +262,9 @@ def autofill(body: AutofillIn, favorites_only: bool = False,
             fits = [r for r in pool if ok(r, d)]
             if not fits:
                 continue
-            r = next((x for x in fits if x.id not in used), None) or random.choice(fits)
+            r = _pick(fits, d, served, used, cutoff)
             used.add(r.id)
+            served.setdefault(r.id, []).append(d)
             picks = [random.randrange(len(g.get("options") or [None])) for g in (r.choices or [])]
             db.add(MealPlanEntry(day=d, slot=s, recipe_id=r.id, choices=picks))
         d += timedelta(days=1)
