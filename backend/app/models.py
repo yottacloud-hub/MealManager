@@ -91,6 +91,9 @@ class MealPlanEntry(Base):
     note: Mapped[str] = mapped_column(String(500), default="")
     position: Mapped[int] = mapped_column(Integer, default=0)
     choices: Mapped[list] = mapped_column(JSON, default=list)  # option retenue pour chaque choix de la recette
+    # restes d'un autre repas (« il y en aura assez pour le soir ») : pas de courses en plus
+    leftover_of: Mapped[int | None] = mapped_column(ForeignKey("meal_plan.id", ondelete="CASCADE"), nullable=True,
+                                                    index=True)
     recipe: Mapped[Recipe | None] = relationship(lazy="joined")
 
 

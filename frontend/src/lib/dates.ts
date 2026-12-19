@@ -4,6 +4,24 @@ export const SLOT_LABEL: Record<string, string> = {
   snack: 'Goûter',
   dinner: 'Soir',
 }
+const SLOT_ORDER = ['breakfast', 'lunch', 'snack', 'dinner']
+const SLOT_SHORT: Record<string, string> = { breakfast: 'petit-déj', lunch: 'midi', snack: 'goûter', dinner: 'soir' }
+
+/** Repas suivant parmi ceux affichés (même règle que le serveur) : midi -> soir, soir -> lendemain midi */
+export function nextMeal(day: string, slot: string, slots: string[]): { day: string; slot: string; nextDay: boolean } {
+  const shown = SLOT_ORDER.filter((s) => slots.includes(s))
+  const list = shown.length ? shown : ['lunch', 'dinner']
+  const after = list.filter((s) => SLOT_ORDER.indexOf(s) > SLOT_ORDER.indexOf(slot))
+  if (after.length) return { day, slot: after[0], nextDay: false }
+  return { day: iso(addDays(parseIso(day), 1)), slot: list[0], nextDay: true }
+}
+
+/** « pour le soir », « pour demain midi » */
+export function leftoversFor(day: string, slot: string, slots: string[]) {
+  const n = nextMeal(day, slot, slots)
+  return n.nextDay ? `pour demain ${SLOT_SHORT[n.slot]}` : `pour le ${SLOT_SHORT[n.slot]}`
+}
+
 export const SLOT_LONG: Record<string, string> = {
   breakfast: 'Petit-déjeuner',
   lunch: 'Déjeuner',

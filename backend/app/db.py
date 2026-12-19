@@ -61,6 +61,8 @@ MIGRATIONS: list[str] = [
     "SELECT 1",
     # 8 : regroupement des mêmes ingrédients dans la liste de courses
     "ALTER TABLE shopping_items ADD COLUMN parts JSON NOT NULL DEFAULT '[]'",
+    # 9 : restes (un plat pour deux repas)
+    "ALTER TABLE meal_plan ADD COLUMN leftover_of INTEGER REFERENCES meal_plan(id) ON DELETE CASCADE",
 ]
 
 

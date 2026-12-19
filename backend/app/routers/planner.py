@@ -39,9 +39,9 @@ def week_of(db: Session, d: date) -> tuple[date, date]:
 def _plan_state(db: Session, start: date, end: date) -> list[dict]:
     rows = db.scalars(select(MealPlanEntry).where(MealPlanEntry.day >= start, MealPlanEntry.day <= end)
                       .order_by(MealPlanEntry.day, MealPlanEntry.slot, MealPlanEntry.position, MealPlanEntry.id))
-    return [{"day": e.day.isoformat(), "slot": e.slot, "recipe_id": e.recipe_id,
+    return [{"id": e.id, "day": e.day.isoformat(), "slot": e.slot, "recipe_id": e.recipe_id,
              "recipe_name": e.recipe.name if e.recipe else "", "title": e.title, "note": e.note,
-             "position": e.position, "choices": list(e.choices or [])} for e in rows]
+             "position": e.position, "choices": list(e.choices or []), "leftover_of": e.leftover_of} for e in rows]
 
 
 def plan_snapshot(db: Session, start: date, end: date, reason: str, user: User | None, auto: bool = False) -> None:
@@ -100,14 +100,25 @@ def plan_restore(sid: int, db: Session = Depends(get_db), user: User = Depends(c
     plan_snapshot(db, s.start, s.end, "Avant restauration", user)
     db.execute(delete(MealPlanEntry).where(MealPlanEntry.day >= s.start, MealPlanEntry.day <= s.end))
     recipes = set(db.scalars(select(Recipe.id)))
+    new_ids: dict[int, MealPlanEntry] = {}
+    links: list[tuple[MealPlanEntry, int]] = []
     for e in entries:
         rid = e.get("recipe_id") if e.get("recipe_id") in recipes else None
-        db.add(MealPlanEntry(
+        row = MealPlanEntry(
             day=date.fromisoformat(e["day"]), slot=e["slot"], recipe_id=rid,
             # recette supprimée depuis : le repas reste affiché par son nom
             title=e.get("title") or ("" if rid else e.get("recipe_name", "")), note=e.get("note", ""),
             position=e.get("position", 0), choices=e.get("choices", []) if rid else [],
-        ))
+        )
+        db.add(row)
+        if e.get("id"):
+            new_ids[e["id"]] = row
+        if e.get("leftover_of"):
+            links.append((row, e["leftover_of"]))
+    db.flush()
+    for row, old in links:  # restes : rattachés au repas d'origine recréé
+        if old in new_ids:
+            row.leftover_of = new_ids[old].id
     db.commit()
     return entries_between(db, s.start, s.end)
 
@@ -131,7 +142,8 @@ def meal_label(e: MealPlanEntry) -> str:
     if not e.recipe:
         return e.title
     names = [o.get("name", "") for o in chosen_options(e) if o.get("name")]
-    return f"{e.recipe.name} ({', '.join(n.lower() for n in names)})" if names else e.recipe.name
+    label = f"{e.recipe.name} ({', '.join(n.lower() for n in names)})" if names else e.recipe.name
+    return f"{label} — restes" if e.leftover_of else label
 
 
 def entries_between(db: Session, start: date, end: date) -> list[MealPlanEntry]:
@@ -154,14 +166,35 @@ def _check(slot: str | None, recipe_id: int | None, db: Session):
         raise HTTPException(404, "Recette introuvable")
 
 
+def next_meal(db: Session, day: date, slot: str) -> tuple[date, str]:
+    """Repas suivant parmi ceux affichés : midi -> soir, soir -> lendemain midi."""
+    shown = [s for s in SLOTS if s in app_settings.get_all(db)["slots"]] or ["lunch", "dinner"]
+    after = [s for s in shown if SLOTS.index(s) > SLOTS.index(slot)] if slot in SLOTS else []
+    return (day, after[0]) if after else (day + timedelta(days=1), shown[0])
+
+
+def _set_leftovers(db: Session, e: MealPlanEntry, on: bool) -> None:
+    current = list(db.scalars(select(MealPlanEntry).where(MealPlanEntry.leftover_of == e.id)))
+    if on and not current and not e.leftover_of:
+        d, s = next_meal(db, e.day, e.slot)
+        db.add(MealPlanEntry(day=d, slot=s, recipe_id=e.recipe_id, title=e.title, choices=list(e.choices or []),
+                             leftover_of=e.id))
+    elif not on:
+        for x in current:
+            db.delete(x)
+
+
 @router.post("", response_model=PlanEntryOut, status_code=201)
 def add_entry(body: PlanEntryIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
     _check(body.slot, body.recipe_id, db)
     if not body.recipe_id and not body.title.strip():
         raise HTTPException(400, "Choisissez une recette ou saisissez un intitulé")
     _auto(db, user, body.day)
-    e = MealPlanEntry(**body.model_dump())
+    e = MealPlanEntry(**body.model_dump(exclude={"leftovers"}))
     db.add(e)
+    db.flush()
+    if body.leftovers:
+        _set_leftovers(db, e, True)
     db.commit()
     db.refresh(e)
     return e
@@ -179,8 +212,19 @@ def patch_entry(eid: int, body: PlanEntryPatch, db: Session = Depends(get_db), u
         data["choices"] = []  # autre recette : ses propres choix
     if data.get("choices", []) is None:
         data["choices"] = []
+    leftovers = data.pop("leftovers", None)
+    if e.leftover_of and "recipe_id" in data and data["recipe_id"] != e.recipe_id:
+        e.leftover_of = None  # restes remplacés par un autre plat : un vrai repas
     for k, v in data.items():
         setattr(e, k, v)
+    # les restes suivent le plat d'origine
+    shared = {k: data[k] for k in ("recipe_id", "title", "choices") if k in data}
+    if shared:
+        for x in db.scalars(select(MealPlanEntry).where(MealPlanEntry.leftover_of == e.id)):
+            for k, v in shared.items():
+                setattr(x, k, v)
+    if leftovers is not None:
+        _set_leftovers(db, e, leftovers)
     db.commit()
     db.refresh(e)
     return e
@@ -302,7 +346,7 @@ def generate_shopping(body: GenerateShoppingIn, db: Session = Depends(get_db), _
     groups = {group_key((i.parts or [{"text": i.text}])[0]["text"]): i for i in items if not i.checked}
     pos = max((i.position for i in items), default=0)
     for e in entries_between(db, body.start, body.end):
-        if not e.recipe:
+        if not e.recipe or e.leftover_of:  # restes : déjà achetés avec le repas d'origine
             continue
         lines = list(e.recipe.ingredients) + [x for o in chosen_options(e) for x in o.get("ingredients", [])]
         for ing in lines:

@@ -15,13 +15,14 @@ import {
   Trash2,
   UtensilsCrossed,
 } from 'lucide-react'
-import { useState, type DragEvent } from 'react'
+import { useEffect, useState, type DragEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { PageHeader } from '../components/Layout'
 import { ChoiceOptions, ChoicePicker, entryChoices } from '../components/ChoicePicker'
 import RecipePicker from '../components/RecipePicker'
 import { AutofillModal, type AutofillOptions } from '../components/AutofillModal'
 import { PlanHistory } from '../components/History'
+import { LeftoversBadge, LeftoversToggle } from '../components/Leftovers'
 import { Button, IconButton, Modal, PageLoader, RecipeImage, useToast } from '../components/ui'
 import { api, type PlanEntry, type RecipeSummary, type Slot } from '../lib/api'
 import { useAppSettings } from '../lib/auth'
@@ -34,6 +35,7 @@ import {
   longDate,
   minutes,
   monthShort,
+  nextMeal,
   parseIso,
   relativeWeek,
   startOfWeek,
@@ -63,6 +65,11 @@ export default function Week() {
   const [dragOver, setDragOver] = useState<string | null>(null)
   // recette « au choix » en attente : on demande l'option avant de l'ajouter
   const [choosing, setChoosing] = useState<{ target: Target; recipe: RecipeSummary } | null>(null)
+  // « il y en aura assez pour le soir » au moment d'ajouter un plat
+  const [withLeftovers, setWithLeftovers] = useState(false)
+  useEffect(() => {
+    if (target) setWithLeftovers(false) // chaque ajout repart décoché
+  }, [target])
 
   // Modifications du menu : affichées tout de suite, envoyées via la file (hors ligne compris)
   const update = (fn: (old: PlanEntry[]) => PlanEntry[]) => patchCache<PlanEntry[]>(qc, key, fn)
@@ -75,6 +82,8 @@ export default function Week() {
   function commit(t: Target, v: { recipe_id?: number; title?: string }, choices: number[]) {
     const recipe = v.recipe_id ? cachedRecipe(qc, v.recipe_id) : null
     const fields = { recipe_id: v.recipe_id ?? null, title: v.title ?? '', choices }
+    const leftovers = withLeftovers && !t.replace
+    setWithLeftovers(false)
     if (t.replace) {
       const id = t.replace.id
       send({ path: `/api/plan/${id}`, method: 'PATCH', json: fields }, () =>
@@ -82,8 +91,16 @@ export default function Week() {
       )
     } else {
       const { day, slot } = t
-      send({ path: '/api/plan', method: 'POST', json: { day, slot, ...fields } }, () =>
-        update((old) => [...old, { id: tempId(), day, slot, note: '', recipe, ...fields }]),
+      send({ path: '/api/plan', method: 'POST', json: { day, slot, ...fields, leftovers } }, () =>
+        update((old) => {
+          const id = tempId()
+          const out = [...old, { id, day, slot, note: '', recipe, ...fields }]
+          if (leftovers) {
+            const n = nextMeal(day, slot, slots)
+            out.push({ id: tempId(), day: n.day, slot: n.slot as Slot, note: '', recipe, ...fields, leftover_of: id })
+          }
+          return out
+        }),
       )
     }
   }
@@ -94,6 +111,16 @@ export default function Week() {
     )
     setSheet((s) => (s && s.id === e.id ? { ...s, choices } : s))
   }
+  // ajoute ou retire les restes au repas suivant d'un plat déjà prévu
+  const setLeftovers = (e: PlanEntry, on: boolean) =>
+    send({ path: `/api/plan/${e.id}`, method: 'PATCH', json: { leftovers: on } }, () =>
+      update((old) => {
+        const rest = old.filter((x) => x.leftover_of !== e.id)
+        if (!on) return rest
+        const n = nextMeal(e.day, e.slot, slots)
+        return [...rest, { ...e, id: tempId(), day: n.day, slot: n.slot as Slot, leftover_of: e.id }]
+      }),
+    )
   const remove = (id: number) =>
     send({ path: `/api/plan/${id}`, method: 'DELETE' }, () => update((old) => old.filter((e) => e.id !== id)))
   const move = (v: { id: number; day: string; slot: Slot }) =>
@@ -306,7 +333,11 @@ export default function Week() {
                                     avec {entryChoices(e).join(', ').toLowerCase()}
                                   </div>
                                 )}
-                                {e.recipe?.total_time ? (
+                                {e.leftover_of ? (
+                                  <div className="mt-0.5">
+                                    <LeftoversBadge />
+                                  </div>
+                                ) : e.recipe?.total_time ? (
                                   <div className="mt-0.5 inline-flex items-center gap-1 text-xs text-muted">
                                     <Timer className="size-3.5" /> {minutes(e.recipe.total_time)}
                                   </div>
@@ -330,6 +361,17 @@ export default function Week() {
         onClose={() => setTarget(null)}
         title={target ? `${SLOT_LONG[target.slot]} · ${longDate(parseIso(target.day))}` : ''}
         onPick={add}
+        options={
+          target && !target.replace ? (
+            <LeftoversToggle
+              day={target.day}
+              slot={target.slot}
+              slots={slots}
+              checked={withLeftovers}
+              onChange={setWithLeftovers}
+            />
+          ) : undefined
+        }
       />
 
       <PlanHistory
@@ -372,6 +414,32 @@ export default function Week() {
               />
             ) : null}
             <div className="mb-5 font-display text-2xl font-semibold">{sheet.recipe?.name ?? sheet.title}</div>
+            {sheet.leftover_of ? (
+              <div className="mb-5 flex items-start gap-3 rounded-2xl bg-sage-soft/60 px-4 py-3 text-sm">
+                <LeftoversBadge />
+                <span className="text-ink/80">
+                  {(() => {
+                    const from = entries.find((x) => x.id === sheet.leftover_of)
+                    return from
+                      ? `Les restes du ${SLOT_LONG[from.slot].toLowerCase()} de ${dayName(parseIso(from.day))}. `
+                      : 'Les restes d’un repas précédent. '
+                  })()}
+                  Rien à racheter : les ingrédients sont comptés avec le repas d’origine.
+                </span>
+              </div>
+            ) : (
+              sheet.id > 0 && (
+                <div className="mb-5">
+                  <LeftoversToggle
+                    day={sheet.day}
+                    slot={sheet.slot}
+                    slots={slots}
+                    checked={entries.some((x) => x.leftover_of === sheet.id)}
+                    onChange={(on) => setLeftovers(sheet, on)}
+                  />
+                </div>
+              )
+            )}
             {sheet.recipe?.choices?.map((g, gi) => (
               <div key={gi} className="mb-5">
                 <div className="mb-2 text-sm font-medium text-muted">{g.label || 'Au choix'}</div>
