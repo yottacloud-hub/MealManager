@@ -5,10 +5,11 @@ from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import importer
+from .. import importer, recipe_history
 from ..db import get_db
-from ..models import Recipe, Store, User
-from ..schemas import ImportJsonIn, ImportUrlIn, RecipeBulkIn, RecipeIn, RecipeOut, RecipePatch, RecipeSummary
+from ..models import Recipe, RecipeVersion, Store, User
+from ..schemas import (ImportJsonIn, ImportUrlIn, RecipeBulkIn, RecipeIn, RecipeOut, RecipePatch, RecipeSummary,
+                       RecipeVersionOut)
 from ..security import current_user
 from .shopping import remember_store
 
@@ -115,12 +116,12 @@ def export_recipes(db: Session = Depends(get_db), _: User = Depends(current_user
 
 
 @router.post("/bulk")
-def bulk_update(body: RecipeBulkIn, db: Session = Depends(get_db), _: User = Depends(current_user)):
+def bulk_update(body: RecipeBulkIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
     """Plusieurs recettes d'un coup : catégories, difficulté, favori ou suppression."""
     rows = db.scalars(select(Recipe).where(Recipe.id.in_(body.ids))).all()
     if body.delete:
         for r in rows:
-            importer.delete_image(r.image)
+            recipe_history.save(db, r, "Avant suppression", user)
             db.delete(r)
         db.commit()
         return {"deleted": len(rows)}
@@ -129,6 +130,8 @@ def bulk_update(body: RecipeBulkIn, db: Session = Depends(get_db), _: User = Dep
     add = [known.get(_norm(t), t.strip()) for t in body.add_tags if t.strip()]
     remove = {_norm(t) for t in body.remove_tags}
     for r in rows:
+        if add or remove or body.difficulty is not None:
+            recipe_history.save(db, r, "Avant classement groupé", user)
         if add or remove:
             r.tags = _clean_tags([t for t in r.tags if _norm(t) not in remove] + add)
         if body.difficulty is not None:
@@ -137,6 +140,55 @@ def bulk_update(body: RecipeBulkIn, db: Session = Depends(get_db), _: User = Dep
             r.favorite = body.favorite
     db.commit()
     return {"updated": len(rows)}
+
+
+# --- Historique ---------------------------------------------------------------
+
+
+def _version_out(v: RecipeVersion, after: dict | None) -> RecipeVersionOut:
+    d = v.data
+    return RecipeVersionOut(
+        id=v.id, recipe_id=v.recipe_id, created_at=recipe_history.aware(v.created_at), reason=v.reason, user=v.user,
+        name=d.get("name") or v.name, image=d.get("image") or "", changes=recipe_history.changes(d, after),
+        ingredients=d.get("ingredients") or [], instructions=d.get("instructions") or [], tags=d.get("tags") or [],
+    )
+
+
+@router.get("/history/deleted", response_model=list[RecipeVersionOut])
+def deleted_recipes(db: Session = Depends(get_db), _: User = Depends(current_user)):
+    """Recettes supprimées encore récupérables (leur dernière version)."""
+    existing = set(db.scalars(select(Recipe.id)))
+    seen: set[int] = set()
+    out = []
+    for v in db.scalars(select(RecipeVersion).order_by(RecipeVersion.id.desc())):
+        if v.recipe_id in existing or v.recipe_id in seen:
+            continue
+        seen.add(v.recipe_id)
+        out.append(_version_out(v, None))
+    return out
+
+
+@router.post("/history/{vid}/restore", response_model=RecipeOut)
+def restore_version(vid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    v = db.get(RecipeVersion, vid)
+    if not v:
+        raise HTTPException(404, "Version introuvable")
+    r = recipe_history.restore(db, v, user)
+    db.commit()
+    return r
+
+
+@router.get("/{rid}/history", response_model=list[RecipeVersionOut])
+def recipe_versions(rid: int, db: Session = Depends(get_db), _: User = Depends(current_user)):
+    r = _get(db, rid)
+    after = recipe_history.state(r)
+    out = []
+    for v in db.scalars(select(RecipeVersion).where(RecipeVersion.recipe_id == rid).order_by(RecipeVersion.id.desc())):
+        item = _version_out(v, after)
+        after = v.data
+        if item.changes:  # versions sans différence de contenu (ex. restaurée puis supprimée) : inutiles à lister
+            out.append(item)
+    return out
 
 
 @router.get("/{rid}", response_model=RecipeOut)
@@ -154,14 +206,17 @@ def create_recipe(body: RecipeIn, db: Session = Depends(get_db), user: User = De
 
 
 @router.put("/{rid}", response_model=RecipeOut)
-def update_recipe(rid: int, body: RecipeIn, db: Session = Depends(get_db), _: User = Depends(current_user)):
+def update_recipe(rid: int, body: RecipeIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
     r = _get(db, rid)
     data = _clean(body.model_dump())
-    if r.image and r.image != data["image"]:
-        importer.delete_image(r.image)
+    recipe_history.save(db, r, "Modification", user)
+    previous = r.image
     for k, v in data.items():
         setattr(r, k, v)
     _remember_all(db, body)
+    db.flush()
+    if previous != r.image:
+        recipe_history.release_image(db, previous)  # gardée tant qu'une version l'utilise
     db.commit()
     return r
 
@@ -176,9 +231,9 @@ def patch_recipe(rid: int, body: RecipePatch, db: Session = Depends(get_db), _: 
 
 
 @router.delete("/{rid}", status_code=204)
-def delete_recipe(rid: int, db: Session = Depends(get_db), _: User = Depends(current_user)):
+def delete_recipe(rid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
     r = _get(db, rid)
-    importer.delete_image(r.image)
+    recipe_history.save(db, r, "Avant suppression", user)  # récupérable (photo comprise)
     db.delete(r)
     db.commit()
 

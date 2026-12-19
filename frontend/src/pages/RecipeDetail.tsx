@@ -7,6 +7,7 @@ import {
   ChefHat,
   ExternalLink,
   Flame,
+  History,
   Pencil,
   ShoppingBasket,
   Star,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { RecipeHistory } from '../components/History'
 import { Button, IconButton, Modal, PageLoader, RecipeImage, useToast } from '../components/ui'
 import { api, type PlanEntry, type Recipe, type ShoppingItem, type Slot } from '../lib/api'
 import { patchCache, tempId, useSend } from '../lib/offline'
@@ -137,6 +139,7 @@ export default function RecipeDetail() {
   const [doneSteps, setDoneSteps] = useState<Set<number>>(new Set())
   const [planOpen, setPlanOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [showHistory, setShowHistory] = useState(false)
   const [cookMode, setCookMode] = useState(false)
 
   // Mode cuisine : l'écran reste allumé
@@ -156,7 +159,7 @@ export default function RecipeDetail() {
     mutationFn: () => api(`/api/recipes/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['recipes'] })
-      toast('Recette supprimée')
+      toast('Recette supprimée : récupérable dans « Recettes supprimées »')
       nav('/recettes')
     },
   })
@@ -201,6 +204,9 @@ export default function RecipeDetail() {
               <Pencil className="size-[18px]" />
             </IconButton>
           </Link>
+          <IconButton label="Historique" onClick={() => setShowHistory(true)}>
+            <History className="size-[18px]" />
+          </IconButton>
           <IconButton label="Supprimer" onClick={() => setConfirmDelete(true)}>
             <Trash2 className="size-[18px]" />
           </IconButton>
@@ -368,8 +374,12 @@ export default function RecipeDetail() {
       </div>
 
       <PlanModal recipe={recipe} open={planOpen} onClose={() => setPlanOpen(false)} />
+      <RecipeHistory recipeId={recipe.id} open={showHistory} onClose={() => setShowHistory(false)} />
       <Modal open={confirmDelete} onClose={() => setConfirmDelete(false)} title="Supprimer cette recette ?">
-        <p className="mb-6 text-muted">« {recipe.name} » sera supprimée définitivement, ainsi que sa photo.</p>
+        <p className="mb-6 text-muted">
+          « {recipe.name} » sera supprimée. Vous pourrez la récupérer pendant 6 mois depuis « Recettes supprimées », en
+          bas de la liste des recettes.
+        </p>
         <div className="grid grid-cols-2 gap-2">
           <Button variant="secondary" size="lg" onClick={() => setConfirmDelete(false)}>
             Annuler

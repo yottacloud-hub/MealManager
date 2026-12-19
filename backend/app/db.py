@@ -57,6 +57,8 @@ MIGRATIONS: list[str] = [
     "ALTER TABLE recipes ADD COLUMN difficulty INTEGER",
     # 6 : historique de la liste de courses (table créée par create_all)
     "SELECT 1",
+    # 7 : historique des recettes et du planning (tables créées par create_all)
+    "SELECT 1",
 ]
 
 

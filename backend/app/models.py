@@ -55,6 +55,32 @@ class Recipe(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
+class RecipeVersion(Base):
+    """État d'une recette avant une modification ou sa suppression (historique, restauration)."""
+
+    __tablename__ = "recipe_versions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    recipe_id: Mapped[int] = mapped_column(Integer, index=True)  # sans clé étrangère : survit à la suppression
+    name: Mapped[str] = mapped_column(String(300), default="")
+    reason: Mapped[str] = mapped_column(String(120), default="")
+    user: Mapped[str] = mapped_column(String(256), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class PlanSnapshot(Base):
+    """État du planning sur une période (une semaine) avant une modification."""
+
+    __tablename__ = "plan_snapshots"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    start: Mapped[date] = mapped_column(Date, index=True)
+    end: Mapped[date] = mapped_column(Date)
+    reason: Mapped[str] = mapped_column(String(120), default="")
+    user: Mapped[str] = mapped_column(String(256), default="")
+    entries: Mapped[list] = mapped_column(JSON, default=list)
+
+
 class MealPlanEntry(Base):
     __tablename__ = "meal_plan"
     id: Mapped[int] = mapped_column(primary_key=True)

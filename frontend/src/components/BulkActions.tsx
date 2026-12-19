@@ -118,7 +118,7 @@ export function BulkActions({ selected, onDeleted }: { selected: RecipeSummary[]
       </Modal>
 
       <Modal open={modal === 'delete'} onClose={() => setModal(null)} title={`Supprimer ${n} recette${plural} ?`}>
-        <p className="mb-2 text-muted">Elles seront supprimées définitivement, avec leurs photos :</p>
+        <p className="mb-2 text-muted">Vous pourrez les récupérer pendant 6 mois depuis « Recettes supprimées » :</p>
         <p className="mb-6 line-clamp-4 text-sm">{selected.map((r) => r.name).join(' · ')}</p>
         <div className="grid grid-cols-2 gap-2">
           <Button variant="secondary" size="lg" onClick={() => setModal(null)}>
