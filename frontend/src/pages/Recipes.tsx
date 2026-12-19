@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { BookOpen, Check, CheckSquare, Download, Heart, Plus, Search, Timer } from 'lucide-react'
+import { BookOpen, Check, CheckSquare, Download, Heart, Plus, Search, Timer, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { BulkActions } from '../components/BulkActions'
 import { PageHeader } from '../components/Layout'
 import { DIFFICULTIES, DifficultyBadge, DifficultyBars } from '../components/difficulty'
+import { DeletedRecipes, useDeletedRecipes } from '../components/History'
 import { Button, Chip, EmptyState, Input, PageLoader, RecipeImage } from '../components/ui'
 import type { Recipe, RecipeSummary } from '../lib/api'
 import { patchCache, useSend } from '../lib/offline'
@@ -67,6 +68,8 @@ export default function Recipes() {
 
   const qc = useQueryClient()
   const all = useQuery(recipesQuery)
+  const deleted = useDeletedRecipes()
+  const [showDeleted, setShowDeleted] = useState(false)
   // sélection multiple pour classer plusieurs recettes d'un coup
   const [selecting, setSelecting] = useState(false)
   const [picked, setPicked] = useState<Set<number>>(new Set())
@@ -263,6 +266,17 @@ export default function Recipes() {
           ))}
         </div>
       )}
+      {!selecting && !!deleted.data?.length && (
+        <div className="mt-8 flex justify-center">
+          <button
+            onClick={() => setShowDeleted(true)}
+            className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium text-muted transition hover:bg-surface-2 hover:text-ink"
+          >
+            <Trash2 className="size-4" /> Recettes supprimées ({deleted.data.length})
+          </button>
+        </div>
+      )}
+      <DeletedRecipes open={showDeleted} onClose={() => setShowDeleted(false)} />
       {selecting && (
         <>
           <div className="h-36" />

@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { api, type ShoppingItem } from '../lib/api'
 import { useOnline } from '../lib/offline'
 import { shoppingQuery } from '../lib/queries'
+import { formatWhen } from './History'
 import { Button, Modal, useToast } from './ui'
 
 interface Snapshot {
@@ -13,19 +14,6 @@ interface Snapshot {
   count: number
   checked: number
   preview: string[]
-}
-
-const timeFmt = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' })
-const dayFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
-
-function when(iso: string) {
-  const d = new Date(iso)
-  const today = new Date()
-  const yesterday = new Date(today)
-  yesterday.setDate(today.getDate() - 1)
-  const same = (a: Date, b: Date) => a.toDateString() === b.toDateString()
-  const day = same(d, today) ? 'Aujourd’hui' : same(d, yesterday) ? 'Hier' : dayFmt.format(d)
-  return `${day.charAt(0).toUpperCase()}${day.slice(1)} à ${timeFmt.format(d)}`
 }
 
 /** Historique de la liste de courses : revenir à un état précédent */
@@ -78,7 +66,7 @@ export function ShoppingHistory({ open, onClose }: { open: boolean; onClose: () 
             <li key={s.id} className="rounded-2xl bg-surface-2/60 p-3">
               <div className="flex items-start gap-3">
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold">{when(s.created_at)}</div>
+                  <div className="text-sm font-semibold">{formatWhen(s.created_at)}</div>
                   <div className="text-xs text-muted">
                     {s.reason} · {s.count} article{s.count > 1 ? 's' : ''}
                     {s.checked > 0 && ` (${s.checked} coché${s.checked > 1 ? 's' : ''})`}

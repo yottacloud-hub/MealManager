@@ -1,18 +1,113 @@
 import random
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from .. import app_settings
 from ..db import get_db
-from ..models import MealPlanEntry, Recipe, ShoppingItem, User
-from ..schemas import SLOTS, AutofillIn, GenerateShoppingIn, PlanEntryIn, PlanEntryOut, PlanEntryPatch, ShoppingOut
+from ..models import MealPlanEntry, PlanSnapshot, Recipe, ShoppingItem, User
+from ..schemas import (SLOTS, AutofillIn, GenerateShoppingIn, PlanEntryIn, PlanEntryOut, PlanEntryPatch,
+                       PlanSnapshotOut, ShoppingOut)
 from ..security import current_user
 from .shopping import remembered_store, snapshot
 
 router = APIRouter(prefix="/api/plan", tags=["planning"])
+
+# --- Historique du planning ----------------------------------------------------
+
+KEEP_PLAN_SNAPSHOTS = 80
+AUTO_EVERY = timedelta(minutes=30)
+DAYS = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."]
+SLOT_LABELS = {"breakfast": "matin", "lunch": "midi", "snack": "goûter", "dinner": "soir"}
+
+
+def _aware(dt: datetime) -> datetime:
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def week_of(db: Session, d: date) -> tuple[date, date]:
+    """Semaine (selon le premier jour choisi dans les réglages) qui contient ce jour."""
+    first = app_settings.get_all(db).get("week_start", 0)
+    start = d - timedelta(days=(d.weekday() - first) % 7)
+    return start, start + timedelta(days=6)
+
+
+def _plan_state(db: Session, start: date, end: date) -> list[dict]:
+    rows = db.scalars(select(MealPlanEntry).where(MealPlanEntry.day >= start, MealPlanEntry.day <= end)
+                      .order_by(MealPlanEntry.day, MealPlanEntry.slot, MealPlanEntry.position, MealPlanEntry.id))
+    return [{"day": e.day.isoformat(), "slot": e.slot, "recipe_id": e.recipe_id,
+             "recipe_name": e.recipe.name if e.recipe else "", "title": e.title, "note": e.note,
+             "position": e.position, "choices": list(e.choices or [])} for e in rows]
+
+
+def plan_snapshot(db: Session, start: date, end: date, reason: str, user: User | None, auto: bool = False) -> None:
+    """Mémorise le planning de la période avant de le modifier.
+
+    auto=True : sauvegarde de fond (ajout, déplacement, retrait d'un repas), au plus une toutes les
+    30 minutes par semaine, et jamais d'une semaine vide.
+    """
+    entries = _plan_state(db, start, end)
+    if auto and not entries:
+        return
+    last = db.scalars(select(PlanSnapshot).where(PlanSnapshot.start == start, PlanSnapshot.end == end)
+                      .order_by(PlanSnapshot.id.desc()).limit(1)).first()
+    if last:
+        if last.entries == entries:
+            return
+        if auto and datetime.now(timezone.utc) - _aware(last.created_at) < AUTO_EVERY:
+            return
+    who = (user.display_name or user.username) if user else ""
+    db.add(PlanSnapshot(start=start, end=end, reason=reason, user=who, entries=entries))
+    db.flush()
+    old = db.scalars(select(PlanSnapshot.id).order_by(PlanSnapshot.id.desc()).offset(KEEP_PLAN_SNAPSHOTS)).all()
+    if old:
+        db.execute(delete(PlanSnapshot).where(PlanSnapshot.id.in_(old)))
+
+
+def _auto(db: Session, user: User, *days: date) -> None:
+    for wk in {week_of(db, d) for d in days if d}:
+        plan_snapshot(db, *wk, "Sauvegarde automatique", user, auto=True)
+
+
+@router.get("/history", response_model=list[PlanSnapshotOut])
+def plan_history(start: date, end: date, db: Session = Depends(get_db), _: User = Depends(current_user)):
+    """Sauvegardes qui concernent la période affichée."""
+    rows = db.scalars(select(PlanSnapshot).where(PlanSnapshot.start <= end, PlanSnapshot.end >= start)
+                      .order_by(PlanSnapshot.id.desc()))
+    out = []
+    for s in rows:
+        meals = []
+        for e in s.entries:
+            d = date.fromisoformat(e["day"])
+            name = e.get("recipe_name") or e.get("title") or "?"
+            meals.append(f"{DAYS[d.weekday()]} {SLOT_LABELS.get(e['slot'], e['slot'])} : {name}")
+        out.append(PlanSnapshotOut(id=s.id, created_at=_aware(s.created_at), start=s.start, end=s.end,
+                                   reason=s.reason, user=s.user, count=len(s.entries), meals=meals))
+    return out
+
+
+@router.post("/history/{sid}/restore", response_model=list[PlanEntryOut])
+def plan_restore(sid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Remet la période dans l'état sauvegardé (l'état actuel est sauvegardé avant : on peut revenir)."""
+    s = db.get(PlanSnapshot, sid)
+    if not s:
+        raise HTTPException(404, "Sauvegarde introuvable")
+    entries = list(s.entries)
+    plan_snapshot(db, s.start, s.end, "Avant restauration", user)
+    db.execute(delete(MealPlanEntry).where(MealPlanEntry.day >= s.start, MealPlanEntry.day <= s.end))
+    recipes = set(db.scalars(select(Recipe.id)))
+    for e in entries:
+        rid = e.get("recipe_id") if e.get("recipe_id") in recipes else None
+        db.add(MealPlanEntry(
+            day=date.fromisoformat(e["day"]), slot=e["slot"], recipe_id=rid,
+            # recette supprimée depuis : le repas reste affiché par son nom
+            title=e.get("title") or ("" if rid else e.get("recipe_name", "")), note=e.get("note", ""),
+            position=e.get("position", 0), choices=e.get("choices", []) if rid else [],
+        ))
+    db.commit()
+    return entries_between(db, s.start, s.end)
 
 
 def chosen_options(e: MealPlanEntry) -> list[dict]:
@@ -58,10 +153,11 @@ def _check(slot: str | None, recipe_id: int | None, db: Session):
 
 
 @router.post("", response_model=PlanEntryOut, status_code=201)
-def add_entry(body: PlanEntryIn, db: Session = Depends(get_db), _: User = Depends(current_user)):
+def add_entry(body: PlanEntryIn, db: Session = Depends(get_db), user: User = Depends(current_user)):
     _check(body.slot, body.recipe_id, db)
     if not body.recipe_id and not body.title.strip():
         raise HTTPException(400, "Choisissez une recette ou saisissez un intitulé")
+    _auto(db, user, body.day)
     e = MealPlanEntry(**body.model_dump())
     db.add(e)
     db.commit()
@@ -70,12 +166,13 @@ def add_entry(body: PlanEntryIn, db: Session = Depends(get_db), _: User = Depend
 
 
 @router.patch("/{eid}", response_model=PlanEntryOut)
-def patch_entry(eid: int, body: PlanEntryPatch, db: Session = Depends(get_db), _: User = Depends(current_user)):
+def patch_entry(eid: int, body: PlanEntryPatch, db: Session = Depends(get_db), user: User = Depends(current_user)):
     e = db.get(MealPlanEntry, eid)
     if not e:
         raise HTTPException(404, "Repas introuvable")
     data = body.model_dump(exclude_unset=True)
     _check(data.get("slot"), data.get("recipe_id"), db)
+    _auto(db, user, e.day, data.get("day"))
     if "recipe_id" in data and data["recipe_id"] != e.recipe_id and "choices" not in data:
         data["choices"] = []  # autre recette : ses propres choix
     if data.get("choices", []) is None:
@@ -88,16 +185,17 @@ def patch_entry(eid: int, body: PlanEntryPatch, db: Session = Depends(get_db), _
 
 
 @router.delete("/{eid}", status_code=204)
-def delete_entry(eid: int, db: Session = Depends(get_db), _: User = Depends(current_user)):
+def delete_entry(eid: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
     e = db.get(MealPlanEntry, eid)
     if e:
+        _auto(db, user, e.day)
         db.delete(e)
         db.commit()
 
 
 @router.post("/autofill", response_model=list[PlanEntryOut])
 def autofill(body: AutofillIn, favorites_only: bool = False,
-             db: Session = Depends(get_db), _: User = Depends(current_user)):
+             db: Session = Depends(get_db), user: User = Depends(current_user)):
     """Remplit les créneaux vides de la période avec des recettes au hasard,
     selon les difficultés choisies (et des plats faciles en semaine si demandé)."""
     slots = [s for s in app_settings.get_all(db)["slots"] if s in ("lunch", "dinner")] or ["dinner"]
@@ -115,6 +213,7 @@ def autofill(body: AutofillIn, favorites_only: bool = False,
     days = [body.start + timedelta(days=i) for i in range((body.end - body.start).days + 1)]
     if not any(ok(r, d) for r in pool for d in days):
         raise HTTPException(400, "Aucune recette ne correspond : renseignez la difficulté de vos recettes")
+    plan_snapshot(db, body.start, body.end, "Avant « Compléter au hasard »", user)
     taken = {(e.day, e.slot) for e in entries_between(db, body.start, body.end)}
     recent = {e.recipe_id for e in entries_between(db, body.start - timedelta(days=14), body.end)}
     random.shuffle(pool)

@@ -7,6 +7,7 @@ import {
   BookOpen,
   ChevronLeft,
   ChevronRight,
+  History,
   Plus,
   ShoppingBasket,
   Shuffle,
@@ -20,6 +21,7 @@ import { PageHeader } from '../components/Layout'
 import { ChoiceOptions, ChoicePicker, entryChoices } from '../components/ChoicePicker'
 import RecipePicker from '../components/RecipePicker'
 import { AutofillModal, type AutofillOptions } from '../components/AutofillModal'
+import { PlanHistory } from '../components/History'
 import { Button, IconButton, Modal, PageLoader, RecipeImage, useToast } from '../components/ui'
 import { api, type PlanEntry, type RecipeSummary, type Slot } from '../lib/api'
 import { useAppSettings } from '../lib/auth'
@@ -100,6 +102,7 @@ export default function Week() {
     )
 
   const [autofillOpen, setAutofillOpen] = useState(false)
+  const [showHistory, setShowHistory] = useState(false)
   const autofill = useMutation({
     mutationFn: (o: AutofillOptions) =>
       api('/api/plan/autofill', {
@@ -180,6 +183,9 @@ export default function Week() {
           </span>
         </div>
         <div className="flex gap-2">
+          <Button variant="ghost" size="sm" onClick={() => setShowHistory(true)} aria-label="Historique de la semaine">
+            <History className="size-4" />
+          </Button>
           <Button variant="secondary" size="sm" onClick={() => setAutofillOpen(true)}>
             <Shuffle className="size-4" /> Compléter au hasard
           </Button>
@@ -326,6 +332,12 @@ export default function Week() {
         onPick={add}
       />
 
+      <PlanHistory
+        start={iso(start)}
+        end={iso(addDays(start, 6))}
+        open={showHistory}
+        onClose={() => setShowHistory(false)}
+      />
       <AutofillModal
         open={autofillOpen}
         onClose={() => setAutofillOpen(false)}

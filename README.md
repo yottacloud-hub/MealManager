@@ -44,6 +44,7 @@ Pour LDAPS avec une autorité de certification interne, montez le certificat dan
 Chacun l'active dans **Réglages › Sécurité** : on scanne le QR code avec une application d'authentification (Google Authenticator, Microsoft Authenticator, 1Password, l'app **Mots de passe** de l'iPhone…), on saisit un premier code, et l'appli affiche **10 codes de secours** à usage unique à garder en lieu sûr.
 
 - Pour l'imposer à tout le monde : `MFA_REQUIRED=true` dans `.env`. Chaque membre devra l'activer à sa prochaine connexion (les sessions déjà ouvertes restent valides jusqu'à leur expiration).
+- Compte local `ADMIN_USERNAME` : avec `ADMIN_LOCAL_ONLY=true`, il n'est accepté que depuis le réseau local (10.x, 172.16-31.x, 192.168.x, réglable via `ADMIN_ALLOWED_NETWORKS`), et sans double authentification. Une session ouverte en local est refusée si elle est réutilisée depuis l'extérieur. Renseignez `FORWARDED_ALLOW_IPS` avec l'IP du Sophos telle que le conteneur la voit : seule cette adresse est crue quand elle transmet l'IP du visiteur. Avec `*` (valeur par défaut), l'IP transmise serait falsifiable, et le compte est donc refusé dès que la requête passe par le proxy.
 - Téléphone perdu et plus de codes de secours : un administrateur la réinitialise dans **Réglages › Administration › Membres** (icône bouclier) ; le membre la réactive ensuite.
 - Le téléphone doit être à l'heure (réglage automatique) : un décalage de plus de 30 secondes fait refuser les codes.
 

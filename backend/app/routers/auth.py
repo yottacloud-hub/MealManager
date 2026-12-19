@@ -12,11 +12,14 @@ from ..models import User
 from ..schemas import LoginIn, MfaCodeIn, MfaSetupIn, UserOut
 from ..security import (
     COOKIE_NAME,
+    LOCAL_ONLY_MSG,
     RateLimiter,
     create_mfa_token,
     create_session_token,
     current_user,
+    local_only,
     login_limiter,
+    request_is_local,
     set_session_cookie,
     user_from_mfa_token,
     verify_password,
@@ -49,6 +52,12 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
 
     user = None
     local = db.scalar(select(User).where(User.username == uname, User.source == "local"))
+    if local and local_only(local):
+        ok, seen = request_is_local(request)
+        if not ok:  # refusé avant même de vérifier le mot de passe
+            login_limiter.fail(key)
+            log.warning("Connexion du compte local %s refusée depuis %s (hors réseau local)", uname, seen)
+            raise HTTPException(403, f"{LOCAL_ONLY_MSG} (adresse vue : {seen or 'inconnue'})")
     if local and verify_password(body.password, local.password_hash):
         user = local
     elif not local:
@@ -71,6 +80,8 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
 
     login_limiter.reset(key)
     db.commit()
+    if local_only(user):  # limité au réseau local : pas de double authentification
+        return _open_session(user, request, response, db)
     # Mot de passe correct : deuxième étape si la double authentification est active ou exigée.
     if user.mfa_enabled:
         return {"mfa_required": True, "mfa_token": create_mfa_token(user)}
@@ -110,6 +121,8 @@ def _enrolling_user(request: Request, db: Session, mfa_token: str | None) -> tup
 @router.post("/mfa/setup")
 def mfa_setup(body: MfaSetupIn, request: Request, db: Session = Depends(get_db)):
     user, _ = _enrolling_user(request, db, body.mfa_token)
+    if local_only(user):
+        raise HTTPException(403, "Ce compte est limité au réseau local : la double authentification ne s'applique pas")
     if user.mfa_enabled:
         raise HTTPException(409, "La double authentification est déjà active")
     secret = mfa.new_secret()
@@ -173,8 +186,10 @@ def mfa_new_recovery(body: MfaCodeIn, db: Session = Depends(get_db), user: User 
 
 @router.get("/mfa/status")
 def mfa_status(user: User = Depends(current_user)):
+    if local_only(user):
+        return {"enabled": False, "recovery_left": 0, "required": False, "local_only": True}
     return {"enabled": user.mfa_enabled, "recovery_left": len(user.mfa_recovery or []),
-            "required": get_settings().mfa_required}
+            "required": get_settings().mfa_required, "local_only": False}
 
 
 def _reset_mfa(user: User) -> None:

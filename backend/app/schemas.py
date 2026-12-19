@@ -166,6 +166,31 @@ class ShoppingOut(ORM):
     store_id: int | None
 
 
+class RecipeVersionOut(BaseModel):
+    id: int
+    recipe_id: int
+    created_at: datetime
+    reason: str
+    user: str
+    name: str
+    image: str
+    changes: list[str]
+    ingredients: list[str]
+    instructions: list[str]
+    tags: list[str]
+
+
+class PlanSnapshotOut(BaseModel):
+    id: int
+    created_at: datetime
+    start: date
+    end: date
+    reason: str
+    user: str
+    count: int
+    meals: list[str]  # « lun. midi : Gratin dauphinois »
+
+
 class SnapshotOut(BaseModel):
     id: int
     created_at: datetime

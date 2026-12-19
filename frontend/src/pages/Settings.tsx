@@ -89,7 +89,8 @@ function Security() {
   const toast = useToast()
   const status = useQuery({
     queryKey: ['mfa-status'],
-    queryFn: () => api<{ enabled: boolean; recovery_left: number; required: boolean }>('/api/auth/mfa/status'),
+    queryFn: () =>
+      api<{ enabled: boolean; recovery_left: number; required: boolean; local_only?: boolean }>('/api/auth/mfa/status'),
   })
   // enroll = activation, codes = affichage des codes, disable / regen = confirmation par un code
   const [modal, setModal] = useState<null | 'enroll' | 'codes' | 'disable' | 'regen'>(null)
@@ -139,35 +140,47 @@ function Security() {
       title="Sécurité"
       desc="Double authentification : un code à 6 chiffres de votre téléphone en plus du mot de passe."
     >
-      <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-surface-2/70 px-4 py-3">
-        <span className={clsx('size-2.5 rounded-full', enabled ? 'bg-sage' : 'bg-muted')} />
-        <div className="min-w-0 flex-1 text-sm">
-          <div className="font-medium">Double authentification {enabled ? 'activée' : 'désactivée'}</div>
-          <div className="text-xs text-muted">
-            {enabled
-              ? `${s?.recovery_left ?? '…'} code${(s?.recovery_left ?? 0) > 1 ? 's' : ''} de secours restant${(s?.recovery_left ?? 0) > 1 ? 's' : ''}`
-              : s?.required
-                ? 'Obligatoire sur ce serveur'
-                : 'Recommandée si l’appli est accessible depuis Internet'}
+      {s?.local_only ? (
+        <div className="flex items-center gap-3 rounded-2xl bg-surface-2/70 px-4 py-3">
+          <span className="size-2.5 rounded-full bg-sage" />
+          <div className="min-w-0 flex-1 text-sm">
+            <div className="font-medium">Compte limité au réseau local</div>
+            <div className="text-xs text-muted">
+              Ce compte n’est accepté que depuis le réseau de la maison : la double authentification ne s’applique pas.
+            </div>
           </div>
         </div>
-        {enabled ? (
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="secondary" onClick={() => setModal('regen')}>
-              Nouveaux codes de secours
-            </Button>
-            {!s?.required && (
-              <Button size="sm" variant="danger" onClick={() => setModal('disable')}>
-                <ShieldOff className="size-4" /> Désactiver
-              </Button>
-            )}
+      ) : (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-surface-2/70 px-4 py-3">
+          <span className={clsx('size-2.5 rounded-full', enabled ? 'bg-sage' : 'bg-muted')} />
+          <div className="min-w-0 flex-1 text-sm">
+            <div className="font-medium">Double authentification {enabled ? 'activée' : 'désactivée'}</div>
+            <div className="text-xs text-muted">
+              {enabled
+                ? `${s?.recovery_left ?? '…'} code${(s?.recovery_left ?? 0) > 1 ? 's' : ''} de secours restant${(s?.recovery_left ?? 0) > 1 ? 's' : ''}`
+                : s?.required
+                  ? 'Obligatoire sur ce serveur'
+                  : 'Recommandée si l’appli est accessible depuis Internet'}
+            </div>
           </div>
-        ) : (
-          <Button size="sm" onClick={() => setModal('enroll')}>
-            <ShieldCheck className="size-4" /> Activer
-          </Button>
-        )}
-      </div>
+          {enabled ? (
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="secondary" onClick={() => setModal('regen')}>
+                Nouveaux codes de secours
+              </Button>
+              {!s?.required && (
+                <Button size="sm" variant="danger" onClick={() => setModal('disable')}>
+                  <ShieldOff className="size-4" /> Désactiver
+                </Button>
+              )}
+            </div>
+          ) : (
+            <Button size="sm" onClick={() => setModal('enroll')}>
+              <ShieldCheck className="size-4" /> Activer
+            </Button>
+          )}
+        </div>
+      )}
 
       <Modal open={modal === 'enroll'} onClose={close} title="Activer la double authentification">
         <MfaEnroll

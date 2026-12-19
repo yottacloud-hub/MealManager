@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     # Compte local de secours (utile pour la 1re config ou si l'AD est injoignable)
     admin_username: str = ""
     admin_password: str = ""
+    # true : le compte local n'est accepté que depuis le réseau local, sans double authentification
+    admin_local_only: bool = False
+    admin_allowed_networks: str = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,::1/128,fc00::/7,fe80::/10"
 
     # --- Active Directory / LDAP ---
     ldap_enabled: bool = False
