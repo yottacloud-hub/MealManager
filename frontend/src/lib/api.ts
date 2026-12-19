@@ -58,6 +58,8 @@ export interface ShoppingItem {
   checked: boolean
   source: string
   store_id: number | null
+  // lignes regroupées dans cet article (même ingrédient dans plusieurs recettes)
+  parts?: { text: string; source: string; qty?: string }[]
 }
 export interface Store {
   id: number

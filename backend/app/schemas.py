@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 SLOTS = ("breakfast", "lunch", "snack", "dinner")
 
@@ -158,12 +158,26 @@ class ShoppingPatch(BaseModel):
     store_id: int | None = None  # null explicite = aucun magasin
 
 
+class ShoppingPart(BaseModel):
+    text: str
+    source: str = ""
+    qty: str = ""  # quantité seule (« 200 g »), pour le détail d'un article regroupé
+
+    @model_validator(mode="after")
+    def _qty(self):
+        from .ingredients import format_amount, parse_quantity
+        amount, unit, _ = parse_quantity(self.text)
+        self.qty = format_amount(amount, unit) if amount is not None else ""
+        return self
+
+
 class ShoppingOut(ORM):
     id: int
     text: str
     checked: bool
     source: str
     store_id: int | None
+    parts: list[ShoppingPart] = []
 
 
 class RecipeVersionOut(BaseModel):

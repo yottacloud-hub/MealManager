@@ -5,7 +5,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..ingredients import ingredient_key
+from ..ingredients import group_key, ingredient_key
 from ..models import IngredientStore, ShoppingItem, ShoppingSnapshot, Store, User
 from ..schemas import ShoppingIn, ShoppingOut, ShoppingPatch, SnapshotOut
 from ..security import current_user
@@ -14,13 +14,16 @@ router = APIRouter(prefix="/api/shopping", tags=["courses"])
 
 
 def remembered_store(db: Session, text: str) -> int | None:
-    key = ingredient_key(text)
-    row = db.get(IngredientStore, key) if key else None
-    return row.store_id if row else None
+    # clé de regroupement (« 2 c. à soupe d'huile » = « huile »), puis l'ancienne clé : choix déjà mémorisés
+    for key in dict.fromkeys((group_key(text), ingredient_key(text))):
+        row = db.get(IngredientStore, key) if key else None
+        if row:
+            return row.store_id
+    return None
 
 
 def remember_store(db: Session, text: str, store_id: int | None) -> None:
-    key = ingredient_key(text)
+    key = group_key(text)
     if not key:
         return
     row = db.get(IngredientStore, key)
@@ -45,7 +48,8 @@ def _aware(dt: datetime) -> datetime:
 
 def _state(db: Session) -> list[dict]:
     rows = db.scalars(select(ShoppingItem).order_by(ShoppingItem.position, ShoppingItem.id))
-    return [{"text": i.text, "checked": i.checked, "source": i.source, "store_id": i.store_id} for i in rows]
+    return [{"text": i.text, "checked": i.checked, "source": i.source, "store_id": i.store_id,
+             "parts": list(i.parts or [])} for i in rows]
 
 
 def snapshot(db: Session, reason: str, auto: bool = False) -> None:
@@ -96,6 +100,7 @@ def restore(sid: int, db: Session = Depends(get_db), _: User = Depends(current_u
         db.add(ShoppingItem(
             text=str(i.get("text", ""))[:500], checked=bool(i.get("checked")), source=str(i.get("source", ""))[:300],
             store_id=i.get("store_id") if i.get("store_id") in stores else None, position=pos,
+            parts=list(i.get("parts") or []),
         ))
     db.commit()
     return db.scalars(select(ShoppingItem).order_by(ShoppingItem.position, ShoppingItem.id)).all()
