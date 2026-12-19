@@ -21,9 +21,9 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { RecipeHistory } from '../components/History'
 import { LeftoversToggle } from '../components/Leftovers'
 import { Button, IconButton, Modal, PageLoader, RecipeImage, useToast } from '../components/ui'
-import { api, type PlanEntry, type Recipe, type ShoppingItem, type Slot } from '../lib/api'
+import { api, type PlanEntry, type Recipe, type ShoppingItem, type ShoppingLock, type Slot } from '../lib/api'
 import { patchCache, tempId, useSend } from '../lib/offline'
-import { recipeQuery, shoppingQuery } from '../lib/queries'
+import { recipeQuery, shoppingLockQuery, shoppingQuery } from '../lib/queries'
 import { useAppSettings } from '../lib/auth'
 import { SLOT_LONG, addDays, dayShort, iso, minutes, nextMeal, parseIso } from '../lib/dates'
 import { FavoriteButton, useRecipePatch } from './Recipes'
@@ -174,6 +174,8 @@ export default function RecipeDetail() {
     },
   })
   function toShopping(items: string[]) {
+    if (qc.getQueryData<ShoppingLock>(shoppingLockQuery.queryKey)?.locked)
+      return toast('La liste de courses est bloquée : débloquez-la dans Courses pour y ajouter des articles.', 'error')
     for (const text of items)
       send({ path: '/api/shopping', method: 'POST', json: { text, source: r.data!.name } }, () =>
         patchCache<ShoppingItem[]>(qc, shoppingQuery.queryKey, (old) => [

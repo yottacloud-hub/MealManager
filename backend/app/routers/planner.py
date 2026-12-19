@@ -13,7 +13,7 @@ from ..schemas import (SLOTS, AutofillIn, GenerateShoppingIn, PlanEntryIn, PlanE
                        PlanSnapshotOut, ShoppingOut)
 from ..security import current_user
 from ..ingredients import group_key, merged_text
-from .shopping import remembered_store, snapshot
+from .shopping import ensure_unlocked, remembered_store, snapshot
 
 router = APIRouter(prefix="/api/plan", tags=["planning"])
 
@@ -335,6 +335,7 @@ def generate_shopping(body: GenerateShoppingIn, db: Session = Depends(get_db), _
     (même repas) ne l'est pas une deuxième fois ; un plat prévu deux fois compte deux fois.
     Les articles cochés ne sont pas modifiés.
     """
+    ensure_unlocked(db)
     snapshot(db, "Avant « Faire la liste »")
     items = list(db.scalars(select(ShoppingItem).order_by(ShoppingItem.position, ShoppingItem.id)))
     done: set[tuple] = set()

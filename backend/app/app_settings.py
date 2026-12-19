@@ -3,7 +3,9 @@ from sqlalchemy.orm import Session
 from .models import AppSetting
 
 DEFAULTS = {"slots": ["lunch", "dinner"], "week_start": 0, "household_name": "Chez nous",
-            "home_assistant": True, "calendar": True}
+            "home_assistant": True, "calendar": True,
+            # rappel « As-tu pensé à … ? » quand on bloque la liste de courses
+            "pets_enabled": False, "pets": [], "pet_items": ["Croquettes", "Pâtée", "Litière", "Friandises"]}
 
 
 def get_all(db: Session) -> dict:

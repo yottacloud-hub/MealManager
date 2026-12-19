@@ -1,15 +1,18 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { Check, Clock, History, Plus, ShoppingBasket, Store as StoreIcon, Trash2, X } from 'lucide-react'
+import { Check, Clock, History, Lock, LockOpen, Plus, ShoppingBasket, Store as StoreIcon, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { formatWhen } from '../components/History'
 import { PageHeader } from '../components/Layout'
+import { PetReminder } from '../components/PetReminder'
 import { ShoppingHistory } from '../components/ShoppingHistory'
 import { StoreDot, StorePicker } from '../components/stores'
-import { Button, Chip, EmptyState, Input, Modal, PageLoader } from '../components/ui'
-import type { ShoppingItem, Store } from '../lib/api'
+import { Button, Chip, EmptyState, Input, Modal, PageLoader, useToast } from '../components/ui'
+import type { ShoppingItem, ShoppingLock, Store } from '../lib/api'
+import { useAppSettings, useAuth } from '../lib/auth'
 import { patchCache, tempId, useSend } from '../lib/offline'
-import { shoppingQuery, storesQuery } from '../lib/queries'
+import { shoppingLockQuery, shoppingQuery, storesQuery } from '../lib/queries'
 
 type Filter = 'all' | 'none' | number
 type Group = 'store' | 'recipe' | 'flat'
@@ -53,8 +56,15 @@ export default function Shopping() {
   const [confirmAll, setConfirmAll] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [picking, setPicking] = useState<ShoppingItem | null>(null)
+  const [reminder, setReminder] = useState(false)
+  const toast = useToast()
+  const { user } = useAuth()
+  const settings = useAppSettings()
   // Rafraîchissement régulier : pratique quand on fait les courses à deux
   const items = useQuery({ ...shoppingQuery, refetchInterval: 8000 })
+  // Liste bloquée : on coche, mais on n'ajoute ni ne retire plus rien
+  const lockQ = useQuery({ ...shoppingLockQuery, refetchInterval: 8000 })
+  const locked = !!lockQ.data?.locked
   const storesQ = useQuery(storesQuery)
   const stores = storesQ.data ?? []
   const storeById = new Map(stores.map((s) => [s.id, s]))
@@ -64,10 +74,27 @@ export default function Shopping() {
   // Filtre sur un magasin supprimé entre-temps -> retour à « Tous »
   const activeFilter: Filter = typeof filter === 'number' && !storeById.has(filter) ? 'all' : filter
 
-  function add(t: string) {
+  const setLock = (state: ShoppingLock) => patchCache<ShoppingLock>(qc, shoppingLockQuery.queryKey, () => state)
+  function lockNow() {
+    setReminder(false)
+    send({ path: '/api/shopping/lock', method: 'POST' }, () =>
+      setLock({ locked: true, by: user?.display_name || user?.username, at: new Date().toISOString() }),
+    )
+    toast('Liste bloquée')
+  }
+  // « As-tu pensé à Rex ? » avant de bloquer, si le rappel est activé dans les réglages
+  function askLock() {
+    const pets = settings.data?.pets_enabled ? settings.data.pets : []
+    if (pets.length) setReminder(true)
+    else lockNow()
+  }
+  const unlock = () => send({ path: '/api/shopping/lock', method: 'DELETE' }, () => setLock({ locked: false }))
+
+  function add(t: string, source = '') {
     const store_id = typeof activeFilter === 'number' ? activeFilter : undefined
-    send({ path: '/api/shopping', method: 'POST', json: store_id ? { text: t, store_id } : { text: t } }, () =>
-      update((old) => [...old, { id: tempId(), text: t, checked: false, source: '', store_id: store_id ?? null }]),
+    const json = store_id ? { text: t, source, store_id } : { text: t, source }
+    send({ path: '/api/shopping', method: 'POST', json }, () =>
+      update((old) => [...old, { id: tempId(), text: t, checked: false, source, store_id: store_id ?? null }]),
     )
   }
   const toggle = (it: ShoppingItem) =>
@@ -165,14 +192,16 @@ export default function Shopping() {
             <span className="truncate">{store ? store.name : 'Magasin'}</span>
           </button>
         )}
-        <button
-          disabled={pending}
-          onClick={() => remove(it.id)}
-          aria-label="Supprimer"
-          className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted opacity-60 transition hover:bg-surface-2 hover:text-ink sm:opacity-0 sm:group-hover:opacity-100"
-        >
-          <X className="size-4" />
-        </button>
+        {!locked && (
+          <button
+            disabled={pending}
+            onClick={() => remove(it.id)}
+            aria-label="Supprimer"
+            className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted opacity-60 transition hover:bg-surface-2 hover:text-ink sm:opacity-0 sm:group-hover:opacity-100"
+          >
+            <X className="size-4" />
+          </button>
+        )}
       </li>
     )
   }
@@ -187,7 +216,12 @@ export default function Shopping() {
             <Button variant="ghost" size="sm" onClick={() => setShowHistory(true)} aria-label="Historique">
               <History className="size-4" /> <span className="hidden sm:inline">Historique</span>
             </Button>
-            {all.length > 0 && (
+            {all.length > 0 && !locked && (
+              <Button variant="ghost" size="sm" onClick={askLock} aria-label="Bloquer la liste">
+                <Lock className="size-4" /> <span className="hidden sm:inline">Bloquer</span>
+              </Button>
+            )}
+            {all.length > 0 && !locked && (
               <Button variant="ghost" size="sm" onClick={() => setConfirmAll(true)}>
                 <Trash2 className="size-4" /> Tout vider
               </Button>
@@ -214,29 +248,47 @@ export default function Shopping() {
         </div>
       )}
 
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (text.trim()) add(text.trim())
-          setText('')
-        }}
-        className="mb-6 flex gap-2"
-      >
-        <Input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder={
-            typeof activeFilter === 'number'
-              ? `Ajouter chez ${storeById.get(activeFilter)?.name}…`
-              : 'Ajouter un article : lait, pain, café…'
-          }
-          className="h-12 shadow-soft"
-          enterKeyHint="done"
-        />
-        <Button type="submit" size="lg" className="size-12 shrink-0 px-0!" aria-label="Ajouter" disabled={!text.trim()}>
-          <Plus className="size-5 shrink-0" />
-        </Button>
-      </form>
+      {locked && (
+        <div className="animate-pop mb-6 flex items-center gap-3 rounded-2xl bg-surface-2 px-4 py-3 text-sm">
+          <Lock className="size-4 shrink-0 text-accent" />
+          <div className="min-w-0 flex-1">
+            <div className="font-medium">Liste bloquée{lockQ.data?.by ? ` par ${lockQ.data.by}` : ''}</div>
+            <div className="text-muted">
+              {lockQ.data?.at && `Depuis ${formatWhen(lockQ.data.at).replace(/^./, (c) => c.toLowerCase())}. `}
+              On peut cocher, mais plus ajouter ni retirer d’articles.
+            </div>
+          </div>
+          <Button size="sm" variant="secondary" onClick={unlock} className="shrink-0" aria-label="Débloquer la liste">
+            <LockOpen className="size-4" /> Débloquer
+          </Button>
+        </div>
+      )}
+
+      {!locked && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (text.trim()) add(text.trim())
+            setText('')
+          }}
+          className="mb-6 flex gap-2"
+        >
+          <Input
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={
+              typeof activeFilter === 'number'
+                ? `Ajouter chez ${storeById.get(activeFilter)?.name}…`
+                : 'Ajouter un article : lait, pain, café…'
+            }
+            className="h-12 shadow-soft"
+            enterKeyHint="done"
+          />
+          <Button type="submit" size="lg" className="size-12 shrink-0 px-0!" aria-label="Ajouter" disabled={!text.trim()}>
+            <Plus className="size-5 shrink-0" />
+          </Button>
+        </form>
+      )}
 
       {items.isPending && !items.data ? (
         <PageLoader />
@@ -309,9 +361,11 @@ export default function Shopping() {
             <section className="mt-8">
               <div className="mb-2 flex items-center justify-between px-1">
                 <h3 className="text-sm font-semibold text-muted">Dans le panier ({done.length})</h3>
-                <button onClick={() => clear(true)} className="text-sm font-medium text-accent hover:underline">
-                  Retirer les articles cochés
-                </button>
+                {!locked && (
+                  <button onClick={() => clear(true)} className="text-sm font-medium text-accent hover:underline">
+                    Retirer les articles cochés
+                  </button>
+                )}
               </div>
               <ul className="rounded-[24px] bg-surface/60 p-2">
                 {done.map((it) => (
@@ -331,7 +385,17 @@ export default function Shopping() {
         onPick={(id) => picking && setStore(picking, id)}
       />
 
-      <ShoppingHistory open={showHistory} onClose={() => setShowHistory(false)} />
+      <ShoppingHistory open={showHistory} onClose={() => setShowHistory(false)} locked={locked} />
+
+      <PetReminder
+        open={reminder}
+        onClose={() => setReminder(false)}
+        pets={settings.data?.pets ?? []}
+        suggestions={settings.data?.pet_items ?? []}
+        inList={all.filter((i) => !i.checked).map((i) => i.text)}
+        onAdd={(t) => add(t, 'Animaux')}
+        onLock={lockNow}
+      />
 
       <Modal open={confirmAll} onClose={() => setConfirmAll(false)} title="Vider la liste ?">
         <p className="mb-6 text-muted">Tous les articles, cochés ou non, seront supprimés. Vous pourrez les récupérer depuis l’historique.</p>

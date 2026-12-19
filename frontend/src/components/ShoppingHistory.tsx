@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CloudOff, History, RotateCcw } from 'lucide-react'
+import { CloudOff, History, Lock, RotateCcw } from 'lucide-react'
 import { useState } from 'react'
 import { api, type ShoppingItem } from '../lib/api'
 import { useOnline } from '../lib/offline'
@@ -17,7 +17,7 @@ interface Snapshot {
 }
 
 /** Historique de la liste de courses : revenir à un état précédent */
-export function ShoppingHistory({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function ShoppingHistory({ open, onClose, locked }: { open: boolean; onClose: () => void; locked?: boolean }) {
   const qc = useQueryClient()
   const toast = useToast()
   const online = useOnline()
@@ -49,6 +49,11 @@ export function ShoppingHistory({ open, onClose }: { open: boolean; onClose: () 
         automatiquement au fil des modifications. Restaurer remplace la liste actuelle, qui reste elle aussi
         récupérable.
       </p>
+      {locked && (
+        <div className="mb-4 flex items-center gap-2 rounded-2xl bg-surface-2/70 px-4 py-3 text-sm text-muted">
+          <Lock className="size-4 shrink-0" /> La liste est bloquée : débloquez-la pour restaurer une version.
+        </div>
+      )}
       {!online ? (
         <div className="flex items-center gap-2 rounded-2xl bg-surface-2/70 px-4 py-3 text-sm text-muted">
           <CloudOff className="size-4" /> Disponible une fois la connexion revenue.
@@ -76,7 +81,7 @@ export function ShoppingHistory({ open, onClose }: { open: boolean; onClose: () 
                   size="sm"
                   variant="secondary"
                   loading={restoring === s.id}
-                  disabled={restore.isPending}
+                  disabled={restore.isPending || locked}
                   onClick={() => restore.mutate(s.id)}
                 >
                   <RotateCcw className="size-3.5" /> Restaurer

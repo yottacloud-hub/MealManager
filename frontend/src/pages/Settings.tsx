@@ -9,6 +9,7 @@ import {
   Home,
   KeyRound,
   LogOut,
+  PawPrint,
   PlugZap,
   Plus,
   Server,
@@ -23,11 +24,13 @@ import {
 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { PageHeader, useLogout } from '../components/Layout'
+import { ChipsInput } from '../components/ChipsInput'
 import { CodeInput, MfaEnroll, RecoveryCodes } from '../components/mfa'
 import { StoresManager } from '../components/stores'
 import { Button, Input, Label, Modal, Switch, useToast } from '../components/ui'
 import { api, type ApiToken, type AppSettings, type Slot, type User } from '../lib/api'
 import { useAppSettings, useAuth } from '../lib/auth'
+import { petsLabel } from '../lib/pets'
 import { BUILD_ID, forceUpdate } from '../lib/update'
 import { SLOT_LONG } from '../lib/dates'
 
@@ -309,6 +312,88 @@ function HouseSettings() {
             ))}
           </div>
         </div>
+      </div>
+    </Section>
+  )
+}
+
+function PetsSettings() {
+  const { user } = useAuth()
+  const settings = useAppSettings()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const save = useMutation({
+    mutationFn: (v: Partial<AppSettings>) => api<AppSettings>('/api/settings', { method: 'PUT', json: v }),
+    onMutate: (v) => {
+      // affichage immédiat (pastilles, interrupteur)
+      const old = qc.getQueryData<AppSettings>(['settings'])
+      if (old) qc.setQueryData(['settings'], { ...old, ...v })
+      return old
+    },
+    onSuccess: (d) => qc.setQueryData(['settings'], d),
+    onError: (e, _v, old) => {
+      if (old) qc.setQueryData(['settings'], old)
+      toast((e as Error).message, 'error')
+    },
+  })
+  if (!settings.data) return null
+  const s = settings.data
+  const disabled = !user?.is_admin
+
+  return (
+    <Section
+      icon={<PawPrint className="size-5" />}
+      title="Animaux de compagnie"
+      desc={
+        disabled
+          ? 'Modifiable par un administrateur.'
+          : 'Un petit rappel quand vous bloquez la liste de courses, pour ne pas oublier les croquettes.'
+      }
+    >
+      <div className="flex flex-col gap-5">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <div className="font-medium">Rappel avant de bloquer les courses</div>
+            <div className="text-sm text-muted">
+              {s.pets_enabled && s.pets.length
+                ? `« As-tu pensé à ${petsLabel(s.pets)} ? »`
+                : s.pets_enabled
+                  ? 'Ajoutez le nom de vos animaux ci-dessous.'
+                  : 'Désactivé'}
+            </div>
+          </div>
+          <Switch
+            checked={s.pets_enabled}
+            disabled={disabled || save.isPending}
+            onChange={(v) => save.mutate({ pets_enabled: v })}
+            label="Rappel animaux de compagnie"
+          />
+        </div>
+        {s.pets_enabled && (
+          <>
+            <div>
+              <Label>Nom des animaux</Label>
+              <ChipsInput
+                value={s.pets}
+                onChange={(pets) => save.mutate({ pets })}
+                placeholder="Ex. : Rex, Minou…"
+                label="Nom d’un animal"
+                disabled={disabled}
+              />
+            </div>
+            <div>
+              <Label>Articles proposés dans le rappel</Label>
+              <ChipsInput
+                value={s.pet_items}
+                onChange={(pet_items) => save.mutate({ pet_items })}
+                placeholder="Ex. : croquettes, litière…"
+                label="Article pour les animaux"
+                disabled={disabled}
+                max={20}
+              />
+            </div>
+          </>
+        )}
       </div>
     </Section>
   )
@@ -652,6 +737,8 @@ export default function SettingsPage() {
         <Security />
 
         <HouseSettings />
+
+        <PetsSettings />
 
         <div id="magasins" className="scroll-mt-20">
           <Section

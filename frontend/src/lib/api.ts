@@ -81,6 +81,14 @@ export interface AppSettings {
   household_name: string
   home_assistant: boolean
   calendar: boolean
+  pets_enabled: boolean
+  pets: string[]
+  pet_items: string[]
+}
+export interface ShoppingLock {
+  locked: boolean
+  by?: string
+  at?: string | null
 }
 
 import { onlineManager } from '@tanstack/react-query'

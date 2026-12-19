@@ -6,8 +6,8 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..ingredients import group_key, ingredient_key
-from ..models import IngredientStore, ShoppingItem, ShoppingSnapshot, Store, User
-from ..schemas import ShoppingIn, ShoppingOut, ShoppingPatch, SnapshotOut
+from ..models import AppSetting, IngredientStore, ShoppingItem, ShoppingSnapshot, Store, User
+from ..schemas import ShoppingIn, ShoppingLockOut, ShoppingOut, ShoppingPatch, SnapshotOut
 from ..security import current_user
 
 router = APIRouter(prefix="/api/shopping", tags=["courses"])
@@ -34,6 +34,55 @@ def remember_store(db: Session, text: str, store_id: int | None) -> None:
         row.store_id = store_id
     else:
         db.add(IngredientStore(key=key, store_id=store_id))
+
+
+# --- Blocage de la liste ---------------------------------------------------
+# Une fois la liste bloquée, plus d'ajout ni de suppression (ni « Faire la liste ») :
+# on peut seulement cocher les articles et choisir leur magasin.
+
+LOCK_KEY = "shopping_lock"
+
+
+def lock_state(db: Session) -> ShoppingLockOut:
+    row = db.get(AppSetting, LOCK_KEY)
+    v = row.value if row and isinstance(row.value, dict) else None
+    if not v:
+        return ShoppingLockOut(locked=False)
+    return ShoppingLockOut(locked=True, by=str(v.get("by", "")), at=v.get("at"))
+
+
+def ensure_unlocked(db: Session) -> None:
+    if lock_state(db).locked:
+        raise HTTPException(409, "La liste de courses est bloquée : débloquez-la pour la modifier.")
+
+
+@router.get("/lock", response_model=ShoppingLockOut)
+def get_lock(db: Session = Depends(get_db), _: User = Depends(current_user)):
+    return lock_state(db)
+
+
+@router.post("/lock", response_model=ShoppingLockOut)
+def lock(db: Session = Depends(get_db), user: User = Depends(current_user)):
+    state = lock_state(db)
+    if state.locked:
+        return state
+    value = {"by": user.display_name or user.username, "at": datetime.now(timezone.utc).isoformat()}
+    row = db.get(AppSetting, LOCK_KEY)
+    if row:
+        row.value = value
+    else:
+        db.add(AppSetting(key=LOCK_KEY, value=value))
+    db.commit()
+    return lock_state(db)
+
+
+@router.delete("/lock", response_model=ShoppingLockOut)
+def unlock(db: Session = Depends(get_db), _: User = Depends(current_user)):
+    row = db.get(AppSetting, LOCK_KEY)
+    if row:
+        db.delete(row)
+        db.commit()
+    return ShoppingLockOut(locked=False)
 
 
 # --- Historique -------------------------------------------------------------
@@ -92,6 +141,7 @@ def restore(sid: int, db: Session = Depends(get_db), _: User = Depends(current_u
     snap = db.get(ShoppingSnapshot, sid)
     if not snap:
         raise HTTPException(404, "Sauvegarde introuvable")
+    ensure_unlocked(db)
     items = list(snap.items)
     snapshot(db, "Avant restauration")
     db.execute(delete(ShoppingItem))
@@ -116,6 +166,7 @@ def list_items(db: Session = Depends(get_db), _: User = Depends(current_user)):
 
 @router.post("", response_model=ShoppingOut, status_code=201)
 def add_item(body: ShoppingIn, db: Session = Depends(get_db), _: User = Depends(current_user)):
+    ensure_unlocked(db)
     snapshot(db, "Sauvegarde automatique", auto=True)
     pos = (db.scalar(select(func.max(ShoppingItem.position))) or 0) + 1
     data = body.model_dump(exclude_unset=True)
@@ -138,8 +189,10 @@ def patch_item(iid: int, body: ShoppingPatch, db: Session = Depends(get_db), _: 
     it = db.get(ShoppingItem, iid)
     if not it:
         raise HTTPException(404, "Article introuvable")
-    snapshot(db, "Sauvegarde automatique", auto=True)
     data = body.model_dump(exclude_unset=True)
+    if data.get("text") and data["text"].strip() != it.text:
+        ensure_unlocked(db)  # bloquée : on coche et on choisit le magasin, mais on ne réécrit pas
+    snapshot(db, "Sauvegarde automatique", auto=True)
     if "store_id" in data:
         if data["store_id"] is not None and not db.get(Store, data["store_id"]):
             raise HTTPException(404, "Magasin introuvable")
@@ -155,6 +208,7 @@ def patch_item(iid: int, body: ShoppingPatch, db: Session = Depends(get_db), _: 
 
 @router.delete("/{iid}", status_code=204)
 def delete_item(iid: int, db: Session = Depends(get_db), _: User = Depends(current_user)):
+    ensure_unlocked(db)
     it = db.get(ShoppingItem, iid)
     if it:
         snapshot(db, "Sauvegarde automatique", auto=True)
@@ -164,6 +218,7 @@ def delete_item(iid: int, db: Session = Depends(get_db), _: User = Depends(curre
 
 @router.post("/clear")
 def clear(checked_only: bool = True, db: Session = Depends(get_db), _: User = Depends(current_user)):
+    ensure_unlocked(db)
     snapshot(db, "Avant « Retirer les articles cochés »" if checked_only else "Avant « Tout vider »")
     stmt = delete(ShoppingItem)
     if checked_only:

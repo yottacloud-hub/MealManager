@@ -59,7 +59,7 @@ export function createQueryClient() {
       // les modifications locales encore en attente.
       if (qc.isMutating({ mutationKey: ['api'] }) > 1) return
       const keys = c.path.startsWith('/api/shopping')
-        ? [['shopping']]
+        ? [['shopping'], ['shopping-lock']]
         : c.path.startsWith('/api/plan')
           ? [['plan']]
           : [['recipes'], ['recipe'], ['plan']]

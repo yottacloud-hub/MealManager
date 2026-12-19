@@ -1,5 +1,14 @@
 import { queryOptions, type QueryClient } from '@tanstack/react-query'
-import { api, imageUrl, type PlanEntry, type Recipe, type RecipeSummary, type ShoppingItem, type Store } from './api'
+import {
+  api,
+  imageUrl,
+  type PlanEntry,
+  type Recipe,
+  type RecipeSummary,
+  type ShoppingItem,
+  type ShoppingLock,
+  type Store,
+} from './api'
 import { addDays, iso } from './dates'
 
 export const planQuery = (start: Date) => {
@@ -25,6 +34,12 @@ export const shoppingQuery = queryOptions({
   queryFn: () => api<ShoppingItem[]>('/api/shopping'),
 })
 
+/** Clé à part : patchCache(['shopping']) touche toutes les clés qui commencent par 'shopping' */
+export const shoppingLockQuery = queryOptions({
+  queryKey: ['shopping-lock'],
+  queryFn: () => api<ShoppingLock>('/api/shopping/lock'),
+})
+
 export const storesQuery = queryOptions({
   queryKey: ['stores'],
   queryFn: () => api<Store[]>('/api/stores'),
@@ -39,7 +54,11 @@ export async function prefetchForOffline(qc: QueryClient, weekStart: Date) {
   const full = await api<Recipe[]>('/api/recipes/export', { timeout: 60_000 })
   for (const r of full) qc.setQueryData(['recipe', String(r.id)], r)
   qc.setQueryData(recipesQuery.queryKey, full)
-  await Promise.all([qc.prefetchQuery(shoppingQuery), qc.prefetchQuery(storesQuery)])
+  await Promise.all([
+    qc.prefetchQuery(shoppingQuery),
+    qc.prefetchQuery(shoppingLockQuery),
+    qc.prefetchQuery(storesQuery),
+  ])
   for (const w of [weekStart, addDays(weekStart, 7)]) {
     const plan = await qc.fetchQuery(planQuery(w))
     for (const e of plan) {
